@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Mail
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Newspaper
@@ -150,7 +149,6 @@ fun HomeRootScreen(
     onOpenBookmarks: () -> Unit,
     onOpenTracked: () -> Unit,
     onOpenMailInbox: () -> Unit = {},
-    onOpenWaterball: () -> Unit = {},
     onChangeFontSizeSp: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
@@ -303,27 +301,6 @@ fun HomeRootScreen(
                     }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(NuPttSearchBarBg)
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.35f),
-                            shape = RoundedCornerShape(6.dp)
-                        )
-                        .clickable(onClick = onOpenWaterball),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.WaterDrop,
-                        contentDescription = "水球（即時訊息）",
-                        tint = Color.White,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-
                 val effectiveMode = if (state.loggedInUser == null) PttConnectionMode.WEB_ONLY else state.connectionMode
                 val isLivePtt = effectiveMode != PttConnectionMode.WEB_ONLY
                 Row(
@@ -455,7 +432,6 @@ fun HomeRootScreen(
                 onOpenBookmarks = onOpenBookmarks,
                 onOpenTracked = onOpenTracked,
                 onOpenMailInbox = onOpenMailInbox,
-                onOpenWaterball = onOpenWaterball,
                 onOpenCoverSettings = onOpenCoverOptions,
                 onChangeFontSizeSp = onChangeFontSizeSp,
                 onClearHistory = onClearHistory,
@@ -1262,7 +1238,6 @@ private fun MoreTabContent(
     onOpenBookmarks: () -> Unit,
     onOpenTracked: () -> Unit,
     onOpenMailInbox: () -> Unit,
-    onOpenWaterball: () -> Unit = {},
     onOpenCoverSettings: () -> Unit,
     onChangeFontSizeSp: (Int) -> Unit,
     onClearHistory: () -> Unit,
@@ -1533,7 +1508,6 @@ private fun MoreTabContent(
             Spacer(Modifier.height(8.dp))
 
             MoreMenuRow(Icons.Default.Mail, "站內信箱（私訊）", "查看收件匣、回覆與寄送 PTT 站內信", onOpenMailInbox)
-            MoreMenuRow(Icons.Rounded.WaterDrop, "水球（即時訊息）", "查看熱訊紀錄、丟水球給線上 PTT 使用者", onOpenWaterball)
             MoreMenuRow(Icons.Default.Bookmark, "收集冊", "已收藏 $bookmarkCount 篇文章", onOpenBookmarks)
             MoreMenuRow(Icons.Default.TrackChanges, "推文追蹤", "追蹤中 $trackedCount 篇文章", onOpenTracked)
             MoreMenuRow(Icons.Default.Newspaper, "編輯自選熱門看板", "勾選自選熱門看板或重設個人化設定", onOpenCoverSettings)

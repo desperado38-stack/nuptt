@@ -19,13 +19,9 @@ import com.nuptt.app.model.BoardPage
 import com.nuptt.app.model.BoardSearchMode
 import com.nuptt.app.model.HotRankingMode
 import com.nuptt.app.model.PttConnectionMode
-import com.nuptt.app.data.bbs.BbsWaterballHelpers
 import com.nuptt.app.model.PttMailSummary
-import com.nuptt.app.model.PttWaterballItem
 import com.nuptt.app.model.PushType
 import com.nuptt.app.model.SearchRecord
-import com.nuptt.app.model.WaterballPostAction
-import com.nuptt.app.model.WaterballType
 import com.nuptt.app.ui.components.prefetchCoverImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -1678,7 +1674,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         is PendingAuthAction.AddBoardToPttFavorites -> performAddBoardToPttFavorites(cleanUser, password, action.boardName)
                         is PendingAuthAction.OpenComposePost -> pushComposePostLayer(action.boardName, action.boardLabel)
                         is PendingAuthAction.OpenMailInbox -> pushMailInboxLayer()
-                        is PendingAuthAction.OpenWaterball -> pushWaterballLayer()
                         is PendingAuthAction.OpenComposeMail -> pushComposeMailLayer(
                             recipientId = action.recipientId,
                             initialTitle = action.initialTitle,
@@ -2581,208 +2576,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 onFailure = { err ->
                     updateComposeMailLayer(layerId) { it.copy(isSubmitting = false) }
                     _uiState.update { it.copy(toastMessage = err.localizedMessage ?: "寄送站內信失敗") }
-                }
-            )
-        }
-    }
-
-    // ---- Waterball / Instant Messages (水球 / 熱訊) ----
-
-    private inline fun updateWaterballLayer(
-        layerId: String,
-        crossinline transform: (WaterballScreenState) -> WaterballScreenState
-    ) {
-        _uiState.update { state ->
-            state.copy(
-                layerStack = state.layerStack.map { layer ->
-                    if (layer is ScreenLayer.Waterball && layer.layerId == layerId) {
-                        layer.copy(state = transform(layer.state))
-                    } else layer
-                }
-            )
-        }
-    }
-
-    fun requestOpenWaterball() {
-        if (sessionCredentials != null) {
-            pushWaterballLayer()
-        } else {
-            pendingAuthAction = PendingAuthAction.OpenWaterball
-            _uiState.update { it.copy(showLoginDialog = true, authError = null) }
-        }
-    }
-
-    private fun pushWaterballLayer() {
-        val existingTop = _uiState.value.layerStack.lastOrNull() as? ScreenLayer.Waterball
-        if (existingTop != null) {
-            refreshWaterballs(existingTop.layerId)
-            return
-        }
-        val layerId = nextLayerId("waterball")
-        _uiState.update {
-            it.copy(
-                layerStack = it.layerStack + ScreenLayer.Waterball(
-                    layerId = layerId,
-                    state = WaterballScreenState(isLoading = true)
-                )
-            )
-        }
-        loadWaterballs(layerId, postAction = WaterballPostAction.KEEP, isRefresh = false)
-    }
-
-    fun refreshWaterballs(layerId: String) {
-        val current = (_uiState.value.layerStack
-            .firstOrNull { it.layerId == layerId } as? ScreenLayer.Waterball)?.state ?: return
-        if (current.isLoading || current.isRefreshing || current.isProcessingPostAction) return
-        updateWaterballLayer(layerId) { it.copy(isRefreshing = true, error = null) }
-        loadWaterballs(layerId, postAction = WaterballPostAction.KEEP, isRefresh = true)
-    }
-
-    fun retryWaterballs(layerId: String) {
-        updateWaterballLayer(layerId) { it.copy(isLoading = true, error = null) }
-        loadWaterballs(layerId, postAction = WaterballPostAction.KEEP, isRefresh = false)
-    }
-
-    fun applyWaterballPostAction(layerId: String, postAction: WaterballPostAction) {
-        val current = (_uiState.value.layerStack
-            .firstOrNull { it.layerId == layerId } as? ScreenLayer.Waterball)?.state ?: return
-        if (current.isLoading || current.isProcessingPostAction) return
-        updateWaterballLayer(layerId) { it.copy(isProcessingPostAction = true, error = null) }
-        loadWaterballs(layerId, postAction = postAction, isRefresh = true)
-    }
-
-    private fun loadWaterballs(
-        layerId: String,
-        postAction: WaterballPostAction,
-        isRefresh: Boolean
-    ) {
-        val creds = sessionCredentials ?: run {
-            updateWaterballLayer(layerId) {
-                it.copy(
-                    isLoading = false,
-                    isRefreshing = false,
-                    isProcessingPostAction = false,
-                    error = "請先登入 PTT 帳號以使用水球功能"
-                )
-            }
-            return
-        }
-        viewModelScope.launch {
-            val res = bbsClient.fetchWaterballs(
-                userId = creds.first,
-                password = creds.second,
-                postAction = postAction,
-                isCancelled = { _uiState.value.layerStack.none { it.layerId == layerId } }
-            )
-            res.fold(
-                onSuccess = { fetched ->
-                    if (postAction == WaterballPostAction.CLEAR || postAction == WaterballPostAction.MAILBOX) {
-                        val msg = if (postAction == WaterballPostAction.MAILBOX) {
-                            "已將水球紀錄存入站內信箱"
-                        } else {
-                            "已清除水球紀錄"
-                        }
-                        updateWaterballLayer(layerId) {
-                            it.copy(
-                                items = emptyList(),
-                                lastBatchFingerprint = "",
-                                isLoading = false,
-                                isRefreshing = false,
-                                isProcessingPostAction = false,
-                                error = null
-                            )
-                        }
-                        _uiState.update { it.copy(toastMessage = msg) }
-                    } else {
-                        val fingerprint = BbsWaterballHelpers.computeBatchFingerprint(fetched)
-                        updateWaterballLayer(layerId) { prev ->
-                            // Batch fingerprint deduplication (uPtt pattern) avoids UI churn on identical KEEP polls
-                            val itemsToShow = if (isRefresh && fingerprint.isNotEmpty() && fingerprint == prev.lastBatchFingerprint) {
-                                prev.items
-                            } else {
-                                fetched
-                            }
-                            prev.copy(
-                                items = itemsToShow,
-                                lastBatchFingerprint = fingerprint,
-                                isLoading = false,
-                                isRefreshing = false,
-                                isProcessingPostAction = false,
-                                error = null
-                            )
-                        }
-                    }
-                },
-                onFailure = { err ->
-                    updateWaterballLayer(layerId) {
-                        it.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            isProcessingPostAction = false,
-                            error = err.localizedMessage ?: "讀取水球紀錄失敗"
-                        )
-                    }
-                    if (isRefresh || postAction != WaterballPostAction.KEEP) {
-                        _uiState.update {
-                            it.copy(toastMessage = err.localizedMessage ?: "水球操作失敗")
-                        }
-                    }
-                }
-            )
-        }
-    }
-
-    fun submitThrowWaterball(
-        layerId: String,
-        targetId: String,
-        content: String,
-        onSent: () -> Unit
-    ) {
-        val creds = sessionCredentials ?: run {
-            _uiState.update { it.copy(toastMessage = "請先登入 PTT 帳號") }
-            return
-        }
-        val cleanTarget = targetId.trim()
-        val cleanContent = BbsWaterballHelpers.sanitizeWaterballContent(content)
-        if (cleanTarget.isEmpty() || cleanContent.isEmpty()) {
-            _uiState.update { it.copy(toastMessage = "請輸入對方 ID 與水球內容") }
-            return
-        }
-
-        updateWaterballLayer(layerId) { it.copy(isSending = true, error = null) }
-        viewModelScope.launch {
-            val res = bbsClient.throwWaterball(
-                userId = creds.first,
-                password = creds.second,
-                targetId = cleanTarget,
-                content = cleanContent
-            )
-            res.fold(
-                onSuccess = {
-                    val nowText = java.text.SimpleDateFormat("MM/dd/yyyy HH:mm:ss", Locale.US)
-                        .format(java.util.Date())
-                    val sentItem = PttWaterballItem(
-                        type = WaterballType.SEND,
-                        targetId = cleanTarget,
-                        content = cleanContent,
-                        dateText = nowText
-                    )
-                    updateWaterballLayer(layerId) { prev ->
-                        prev.copy(
-                            items = prev.items + sentItem,
-                            isSending = false,
-                            error = null
-                        )
-                    }
-                    _uiState.update { it.copy(toastMessage = "已丟出水球給 $cleanTarget") }
-                    onSent()
-                },
-                onFailure = { err ->
-                    val errMsg = err.localizedMessage ?: "丟水球失敗（對方可能不在線上）"
-                    updateWaterballLayer(layerId) { it.copy(isSending = false, error = errMsg) }
-                    _uiState.update {
-                        it.copy(toastMessage = errMsg)
-                    }
                 }
             )
         }

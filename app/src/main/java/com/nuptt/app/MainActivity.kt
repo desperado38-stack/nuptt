@@ -35,7 +35,6 @@ import com.nuptt.app.ui.screens.EditCustomHotBoardsScreen
 import com.nuptt.app.ui.screens.HomeRootScreen
 import com.nuptt.app.ui.screens.MailDetailScreen
 import com.nuptt.app.ui.screens.MailInboxScreen
-import com.nuptt.app.ui.screens.WaterballScreen
 import com.nuptt.app.ui.screens.NuHotFullScreen
 import com.nuptt.app.ui.screens.PttLazyLoginDialog
 import com.nuptt.app.ui.screens.PushCommentDialog
@@ -128,7 +127,6 @@ class MainActivity : ComponentActivity() {
                             onOpenBookmarks = { vm.setShowBookmarksSheet(true) },
                             onOpenTracked = { vm.setShowTrackedSheet(true) },
                             onOpenMailInbox = vm::requestOpenMailInbox,
-                            onOpenWaterball = vm::requestOpenWaterball,
                             onChangeFontSizeSp = vm::setArticleFontSizeSp,
                             onClearHistory = vm::clearHistory,
                             onClearCache = vm::clearImageAndWebCache,
@@ -389,21 +387,6 @@ class MainActivity : ComponentActivity() {
                                         body = body,
                                         saveCopy = saveCopy
                                     )
-                                }
-                            )
-                        }
-
-                        is ScreenLayer.Waterball -> {
-                            WaterballScreen(
-                                state = layer.state,
-                                loggedInUser = state.loggedInUser ?: "",
-                                listState = vm.scrollStore.layerListState(layer.layerId),
-                                onBack = vm::requestAnimatedPopLayer,
-                                onRefresh = { vm.refreshWaterballs(layer.layerId) },
-                                onRetry = { vm.retryWaterballs(layer.layerId) },
-                                onPostAction = { action -> vm.applyWaterballPostAction(layer.layerId, action) },
-                                onThrowWaterball = { targetId, content, onSent ->
-                                    vm.submitThrowWaterball(layer.layerId, targetId, content, onSent)
                                 }
                             )
                         }

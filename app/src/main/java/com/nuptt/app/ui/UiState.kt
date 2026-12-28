@@ -7,7 +7,6 @@ import com.nuptt.app.model.HotRankingMode
 import com.nuptt.app.model.PttConnectionMode
 import com.nuptt.app.model.PttMailDetail
 import com.nuptt.app.model.PttMailSummary
-import com.nuptt.app.model.PttWaterballItem
 import com.nuptt.app.model.SearchRecord
 
 enum class MainTab {
@@ -27,7 +26,6 @@ sealed interface PendingAuthAction {
     data class OpenReplyDialog(val article: ArticleDetail) : PendingAuthAction
     data class OpenComposePost(val boardName: String, val boardLabel: String) : PendingAuthAction
     object OpenMailInbox : PendingAuthAction
-    object OpenWaterball : PendingAuthAction
     data class OpenComposeMail(
         val recipientId: String = "",
         val initialTitle: String = "",
@@ -109,16 +107,6 @@ data class ComposeMailScreenState(
     val isSubmitting: Boolean = false
 )
 
-data class WaterballScreenState(
-    val items: List<PttWaterballItem> = emptyList(),
-    val lastBatchFingerprint: String = "",
-    val isLoading: Boolean = true,
-    val isRefreshing: Boolean = false,
-    val isSending: Boolean = false,
-    val isProcessingPostAction: Boolean = false,
-    val error: String? = null
-)
-
 /**
  * Multi-layer navigation stack:
  * Home -> Board -> Search Layer 1 -> Search Layer 2 -> Article -> Thread/Author Search -> Forwarded Board -> ...
@@ -160,10 +148,6 @@ sealed interface ScreenLayer {
     data class ComposeMail(
         override val layerId: String,
         val state: ComposeMailScreenState
-    ) : ScreenLayer
-    data class Waterball(
-        override val layerId: String,
-        val state: WaterballScreenState
     ) : ScreenLayer
 }
 
