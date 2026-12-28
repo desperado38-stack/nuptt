@@ -65,7 +65,33 @@ object BbsWaterballHelpers {
         val top = screenText.lines().take(3).joinToString("\n")
         return top.contains("請輸入使用者代號") ||
             top.contains("搜尋使用者") ||
-            top.contains("輸入帳號")
+            top.contains("輸入帳號") ||
+            top.contains("代號")
+    }
+
+    /**
+     * Matches actual PTT `線上使用者列表` (`t_users()`), avoiding false positives
+     * from the `【聊天說話】` submenu that merely lists the menu label `線上使用者列表`.
+     */
+    fun isOnlineUserListScreen(screenText: String): Boolean {
+        val hasMenuOnly = screenText.contains("多人聊天室") && screenText.contains("找人聊聊")
+        if (hasMenuOnly) return false
+        return screenText.contains("目前動態") ||
+            screenText.contains("使用者代號") ||
+            screenText.contains("呼叫器") ||
+            screenText.contains("發呆") ||
+            screenText.contains("動態") ||
+            screenText.contains("故鄉")
+    }
+
+    fun summarizeScreenForError(screenText: String): String {
+        val nonBlank = screenText.lines()
+            .map { it.replace(Regex("""\s+"""), " ").trim() }
+            .filter { it.isNotEmpty() }
+        if (nonBlank.isEmpty()) return "空白畫面"
+        val first = nonBlank.first().take(36)
+        val last = if (nonBlank.size > 1) nonBlank.last().take(36) else ""
+        return if (last.isNotEmpty() && last != first) "$first | $last" else first
     }
 
     fun isThrowWaterballPrompt(screenText: String, targetId: String): Boolean {

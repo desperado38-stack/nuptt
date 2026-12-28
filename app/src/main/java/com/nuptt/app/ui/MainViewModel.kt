@@ -2749,7 +2749,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        updateWaterballLayer(layerId) { it.copy(isSending = true) }
+        updateWaterballLayer(layerId) { it.copy(isSending = true, error = null) }
         viewModelScope.launch {
             val res = bbsClient.throwWaterball(
                 userId = creds.first,
@@ -2770,16 +2770,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     updateWaterballLayer(layerId) { prev ->
                         prev.copy(
                             items = prev.items + sentItem,
-                            isSending = false
+                            isSending = false,
+                            error = null
                         )
                     }
                     _uiState.update { it.copy(toastMessage = "已丟出水球給 $cleanTarget") }
                     onSent()
                 },
                 onFailure = { err ->
-                    updateWaterballLayer(layerId) { it.copy(isSending = false) }
+                    val errMsg = err.localizedMessage ?: "丟水球失敗（對方可能不在線上）"
+                    updateWaterballLayer(layerId) { it.copy(isSending = false, error = errMsg) }
                     _uiState.update {
-                        it.copy(toastMessage = err.localizedMessage ?: "丟水球失敗（對方可能不在線上）")
+                        it.copy(toastMessage = errMsg)
                     }
                 }
             )

@@ -3133,34 +3133,45 @@ class PttBbsSessionClient(
             val seqT = session.updateSequence()
             session.send("T\r")
             session.waitForAny(
-                tokens = listOf("線上使用者列表", "顯示上幾次熱訊", "顯示訊息記錄", "查詢網友", "聊天說話"),
+                tokens = listOf("顯示上幾次熱訊", "顯示訊息記錄", "找人聊聊", "多人聊天室", "聊天說話"),
                 afterSequence = seqT,
                 timeoutMs = 4500L
             )
 
+            // Wait explicitly for actual t_users() screen (NOT the Talk submenu label!)
             val seqU = session.updateSequence()
             session.send("U\r")
-            var userListScreen = session.waitForAny(
-                tokens = listOf("線上使用者列表", "好朋友", "好友名單", "使用者", "目前在線上"),
-                afterSequence = seqU,
-                timeoutMs = 4000L
-            )
-            userListScreen = session.waitForScreenSettled(afterSequence = seqU, quietMs = 160L, maxWaitMs = 900L)
+            var userListScreen = session.waitForScreenSettled(afterSequence = seqU, quietMs = 200L, maxWaitMs = 2200L)
+            if (!BbsWaterballHelpers.isOnlineUserListScreen(userListScreen)) {
+                val seqRetryU = session.updateSequence()
+                session.send("\r")
+                userListScreen = session.waitForScreenSettled(afterSequence = seqRetryU, quietMs = 220L, maxWaitMs = 2500L)
+            }
+            if (!BbsWaterballHelpers.isOnlineUserListScreen(userListScreen)) {
+                val summary = BbsWaterballHelpers.summarizeScreenForError(userListScreen)
+                session.returnToMainMenu()
+                throw IllegalStateException("無法進入線上使用者列表（$summary）")
+            }
 
             // In pttbbs (mbbsd/talk.c), userlist_search_online_user() returns immediately in UF_FRIEND mode.
             if (BbsWaterballHelpers.isFriendOnlyUserList(userListScreen)) {
                 val seqToggle = session.updateSequence()
                 session.send("f")
-                session.waitForScreenSettled(afterSequence = seqToggle, quietMs = 160L, maxWaitMs = 900L)
+                userListScreen = session.waitForScreenSettled(afterSequence = seqToggle, quietMs = 220L, maxWaitMs = 1500L)
             }
 
             val seqSearch = session.updateSequence()
             session.send("s")
-            session.waitForScreenSettled(afterSequence = seqSearch, quietMs = 120L, maxWaitMs = 800L)
+            val searchPromptScreen = session.waitForScreenSettled(afterSequence = seqSearch, quietMs = 150L, maxWaitMs = 1200L)
+            if (!BbsWaterballHelpers.isSearchUserIdPrompt(searchPromptScreen)) {
+                val summary = BbsWaterballHelpers.summarizeScreenForError(searchPromptScreen)
+                session.returnToMainMenu()
+                throw IllegalStateException("搜尋使用者畫面未開啟（$summary）")
+            }
 
             val seqId = session.updateSequence()
             session.send("$cleanTarget\r")
-            val afterSearch = session.waitForScreenSettled(afterSequence = seqId, quietMs = 200L, maxWaitMs = 1300L)
+            val afterSearch = session.waitForScreenSettled(afterSequence = seqId, quietMs = 240L, maxWaitMs = 1800L)
             if (BbsWaterballHelpers.isTargetUnavailableText(afterSearch)) {
                 session.returnToMainMenu()
                 throw IllegalStateException("找不到使用者或對方不在線上：$cleanTarget")
@@ -3168,32 +3179,34 @@ class PttBbsSessionClient(
 
             val seqW = session.updateSequence()
             session.send("w")
-            var afterW = session.waitForScreenSettled(afterSequence = seqW, quietMs = 200L, maxWaitMs = 1300L)
+            var afterW = session.waitForScreenSettled(afterSequence = seqW, quietMs = 240L, maxWaitMs = 1600L)
 
             if (BbsWaterballHelpers.isPagerClosedPrompt(afterW)) {
                 val seqPager = session.updateSequence()
                 session.send("y\r")
-                afterW = session.waitForScreenSettled(afterSequence = seqPager, quietMs = 200L, maxWaitMs = 1200L)
+                afterW = session.waitForScreenSettled(afterSequence = seqPager, quietMs = 220L, maxWaitMs = 1400L)
             }
 
             if (BbsWaterballHelpers.isTargetUnavailableText(afterW)) {
+                val summary = BbsWaterballHelpers.summarizeScreenForError(afterW)
                 session.returnToMainMenu()
-                throw IllegalStateException("對方目前不在線上或暫不接受水球")
+                throw IllegalStateException("對方目前無法接收水球（$summary）")
             }
             if (!BbsWaterballHelpers.isThrowWaterballPrompt(afterW, cleanTarget)) {
+                val summary = BbsWaterballHelpers.summarizeScreenForError(afterW)
                 session.returnToMainMenu()
-                throw IllegalStateException("對方目前不在線上或無法開啟水球輸入（請改用站內信）")
+                throw IllegalStateException("未開啟「$cleanTarget」的水球輸入框（$summary）")
             }
 
             markCommitted()
             val seqSend = session.updateSequence()
             session.send("$cleanContent\r")
-            val afterMsg = session.waitForScreenSettled(afterSequence = seqSend, quietMs = 200L, maxWaitMs = 1200L)
+            val afterMsg = session.waitForScreenSettled(afterSequence = seqSend, quietMs = 240L, maxWaitMs = 1500L)
 
             if (BbsWaterballHelpers.isVerifySendPrompt(afterMsg)) {
                 val seqVerify = session.updateSequence()
                 session.send("y\r")
-                session.waitForScreenSettled(afterSequence = seqVerify, quietMs = 200L, maxWaitMs = 1200L)
+                session.waitForScreenSettled(afterSequence = seqVerify, quietMs = 240L, maxWaitMs = 1500L)
             }
 
             session.returnToMainMenu()

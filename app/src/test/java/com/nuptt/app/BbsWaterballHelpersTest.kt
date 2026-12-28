@@ -87,6 +87,12 @@ class BbsWaterballHelpersTest {
         assertTrue(BbsWaterballHelpers.isTargetUnavailableText("對方關掉呼叫器了"))
         assertTrue(BbsWaterballHelpers.isTargetUnavailableText("對方只接受好友的呼叫"))
         assertTrue(BbsWaterballHelpers.isTargetUnavailableText("人家在忙啦"))
+        assertFalse(BbsWaterballHelpers.isOnlineUserListScreen("線上使用者列表\n找人聊聊\n多人聊天室"))
+        assertTrue(BbsWaterballHelpers.isOnlineUserListScreen("編號  使用者代號  目前動態  發呆"))
+        assertEquals(
+            "第一行 | 最後一行",
+            BbsWaterballHelpers.summarizeScreenForError("  第一行  \n\n  中間  \n  最後一行  ")
+        )
     }
 
     @Test

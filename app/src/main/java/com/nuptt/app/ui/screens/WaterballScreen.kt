@@ -300,6 +300,22 @@ fun WaterballScreen(
             }
         }
 
+        if (!state.error.isNullOrBlank() && state.items.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NuPttHotRed.copy(alpha = 0.14f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text(
+                    text = state.error,
+                    color = NuPttHotRed,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+
         HorizontalDivider(color = NuPttDivider, thickness = 1.dp)
 
         // Bottom Throw-Waterball Composer
