@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity() {
                             onClearCache = vm::clearImageAndWebCache,
                             onRequestCoverEnrichment = vm::requestCoverEnrichment,
                             getCustomHotTabListState = { tabKey ->
-                                vm.scrollStore.customHotListState("home_hot_feed", tabKey)
+                                vm.scrollStore.customHotListState(com.nuptt.app.ui.NavigationScrollStore.HOME_HOT_FEED_KEY, tabKey)
                             },
                             onEnsureCustomHotBoardLoaded = vm::ensureCustomBoardLoaded,
                             onRefreshCustomHotTab = vm::refreshCustomHotTab

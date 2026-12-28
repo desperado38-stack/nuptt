@@ -11,6 +11,10 @@ class NavigationScrollStore {
     private val layerListStates = mutableMapOf<String, LazyListState>()
     private val customHotTabListStates = mutableMapOf<String, LazyListState>()
 
+    companion object {
+        const val HOME_HOT_FEED_KEY = "home_hot_feed"
+    }
+
     fun homeListState(tab: MainTab): LazyListState =
         homeTabListStates.getOrPut(tab) { LazyListState() }
 
@@ -23,7 +27,8 @@ class NavigationScrollStore {
     fun retainActiveLayers(activeLayerIds: Set<String>) {
         layerListStates.keys.retainAll(activeLayerIds)
         customHotTabListStates.keys.retainAll { compositeKey ->
-            activeLayerIds.any { id -> compositeKey.startsWith("${id}_") }
+            compositeKey.startsWith("${HOME_HOT_FEED_KEY}_") ||
+                activeLayerIds.any { id -> compositeKey.startsWith("${id}_") }
         }
     }
 }
