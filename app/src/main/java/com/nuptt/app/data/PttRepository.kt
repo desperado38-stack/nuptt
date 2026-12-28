@@ -499,9 +499,30 @@ class PttRepository(
                 }
             }
             val isNewest = pageUrl == null || targetUrl.endsWith("/index.html")
-            val html = fetchHtml(targetUrl, forceNetwork = forceNetwork)
+            var resolvedBoard = board
+            val html = if (pageUrl != null) {
+                fetchHtml(targetUrl, forceNetwork = forceNetwork)
+            } else {
+                val candidates = linkedSetOf(
+                    board,
+                    board.replaceFirstChar { it.titlecase(Locale.ROOT) },
+                    board.uppercase(Locale.ROOT)
+                )
+                var fetched: String? = null
+                var lastErr: Exception? = null
+                for (candidate in candidates) {
+                    try {
+                        fetched = fetchHtml("$PTT_BASE/bbs/$candidate/index.html", forceNetwork = forceNetwork)
+                        resolvedBoard = candidate
+                        break
+                    } catch (e: Exception) {
+                        lastErr = e
+                    }
+                }
+                fetched ?: throw (lastErr ?: IllegalStateException("找不到看板：$board"))
+            }
             val parsed = PttHtmlParser.parseBoardPage(
-                boardFallback = board,
+                boardFallback = resolvedBoard,
                 html = html,
                 isNewestIndex = isNewest,
                 includePinnedAtTop = isNewest

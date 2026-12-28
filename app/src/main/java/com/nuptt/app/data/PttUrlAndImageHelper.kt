@@ -102,7 +102,13 @@ object PttUrlAndImageHelper {
         "cat" to "貓板",
         "dog" to "狗板",
         "ac_in" to "裏洽",
-        "sex" to "西斯"
+        "sex" to "西斯",
+        "android" to "安卓",
+        "androiddev" to "安卓開發",
+        "ios" to "iOS",
+        "mac" to "Mac",
+        "windows" to "Windows",
+        "linux" to "Linux"
     )
 
     fun resolveBoardLabel(boardName: String, rawTitle: String = ""): String {
