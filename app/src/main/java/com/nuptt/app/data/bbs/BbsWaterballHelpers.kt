@@ -51,25 +51,55 @@ object BbsWaterballHelpers {
     }
 
     fun isPagerClosedPrompt(screenText: String): Boolean {
-        return screenText.contains("呼叫器目前設定為關閉") || screenText.contains("要打開呼叫器嗎")
+        return screenText.contains("呼叫器目前設定為關閉") ||
+            screenText.contains("要打開它嗎") ||
+            screenText.contains("要打開呼叫器嗎")
+    }
+
+    fun isFriendOnlyUserList(screenText: String): Boolean {
+        val header = screenText.lines().take(3).joinToString("\n")
+        return header.contains("好友名單") || header.contains("只顯示好友")
+    }
+
+    fun isSearchUserIdPrompt(screenText: String): Boolean {
+        val top = screenText.lines().take(3).joinToString("\n")
+        return top.contains("請輸入使用者代號") ||
+            top.contains("搜尋使用者") ||
+            top.contains("輸入帳號")
     }
 
     fun isThrowWaterballPrompt(screenText: String, targetId: String): Boolean {
         val lower = screenText.lowercase()
         val targetLower = targetId.trim().lowercase()
-        return screenText.contains("丟") && screenText.contains("水球") &&
-            (targetLower.isEmpty() || lower.contains(targetLower))
+        val hasTarget = targetLower.isEmpty() || lower.contains(targetLower)
+        if (!hasTarget) return false
+
+        val hasClassicPrompt = screenText.contains("丟") && screenText.contains("水球")
+        val hasModernPrompt = screenText.contains("傳給") &&
+            (screenText.contains(":") || screenText.contains("："))
+        return hasClassicPrompt || hasModernPrompt
+    }
+
+    fun isVerifySendPrompt(screenText: String): Boolean {
+        val combined = screenText.lines().take(3).joinToString("\n") + "\n" +
+            screenText.lines().takeLast(3).joinToString("\n")
+        return combined.contains("[Y/n]") || combined.contains("[y/N]")
     }
 
     fun isTargetUnavailableText(screenText: String): Boolean {
-        val tail = screenText.lines().takeLast(4).joinToString("\n")
-        return tail.contains("不在站上") ||
-            tail.contains("不在線上") ||
-            tail.contains("找不到") ||
-            tail.contains("無法丟水球") ||
-            tail.contains("暫不接受") ||
-            tail.contains("對方已離線") ||
-            tail.contains("沒有這個使用者")
+        val checked = screenText.lines().take(3).joinToString("\n") + "\n" +
+            screenText.lines().takeLast(4).joinToString("\n")
+        return checked.contains("不在站上") ||
+            checked.contains("不在線上") ||
+            checked.contains("找不到") ||
+            checked.contains("無法丟水球") ||
+            checked.contains("暫不接受") ||
+            checked.contains("對方已離線") ||
+            checked.contains("沒有這個使用者") ||
+            checked.contains("對方關掉呼叫器") ||
+            checked.contains("對方只接受好友") ||
+            checked.contains("對方不接受訊息") ||
+            checked.contains("人家在忙")
     }
 
     /**

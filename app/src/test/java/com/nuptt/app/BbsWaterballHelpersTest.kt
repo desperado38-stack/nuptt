@@ -77,8 +77,16 @@ class BbsWaterballHelpersTest {
         assertTrue(BbsWaterballHelpers.isWaterballPostActionPrompt("清除(C) 存入信箱(M) 保留(R)"))
         assertTrue(BbsWaterballHelpers.isWaterballCleanupPrompt("確定清除？ (y/N)"))
         assertTrue(BbsWaterballHelpers.isPagerClosedPrompt("您的呼叫器目前設定為關閉，要打開嗎？"))
+        assertTrue(BbsWaterballHelpers.isPagerClosedPrompt("您的呼叫器目前設定為關閉。要打開它嗎?[Y/n]:"))
+        assertTrue(BbsWaterballHelpers.isFriendOnlyUserList("線上使用者列表 - 好友名單"))
         assertTrue(BbsWaterballHelpers.isThrowWaterballPrompt("丟 SYSOP 水球：", "sysop"))
+        assertTrue(BbsWaterballHelpers.isThrowWaterballPrompt("傳給SYSOP: ", "sysop"))
+        assertFalse(BbsWaterballHelpers.isThrowWaterballPrompt("傳給OTHER: ", "sysop"))
+        assertTrue(BbsWaterballHelpers.isVerifySendPrompt("傳給SYSOP: hi [Y/n]: "))
         assertTrue(BbsWaterballHelpers.isTargetUnavailableText("對方不在線上"))
+        assertTrue(BbsWaterballHelpers.isTargetUnavailableText("對方關掉呼叫器了"))
+        assertTrue(BbsWaterballHelpers.isTargetUnavailableText("對方只接受好友的呼叫"))
+        assertTrue(BbsWaterballHelpers.isTargetUnavailableText("人家在忙啦"))
     }
 
     @Test
