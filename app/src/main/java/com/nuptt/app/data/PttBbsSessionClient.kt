@@ -4,11 +4,14 @@ import com.nuptt.app.model.ArticleSummary
 import com.nuptt.app.model.BoardItem
 import com.nuptt.app.model.BoardPage
 import com.nuptt.app.model.BoardPostCategory
+import com.nuptt.app.data.bbs.BbsWaterballHelpers
 import com.nuptt.app.model.PttMailDetail
 import com.nuptt.app.model.PttMailInboxPage
 import com.nuptt.app.model.PttMailSummary
+import com.nuptt.app.model.PttWaterballItem
 import com.nuptt.app.model.PushSubmitResult
 import com.nuptt.app.model.PushType
+import com.nuptt.app.model.WaterballPostAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -3010,6 +3013,169 @@ class PttBbsSessionClient(
             val seqConfirm = session.updateSequence()
             session.send("y\r")
             session.waitForScreenSettled(afterSequence = seqConfirm, quietMs = 180L, maxWaitMs = 1000L)
+            Unit
+        }
+    }
+
+    /**
+     * Fetches PTT waterball (`熱訊`) history via `Main Menu -> (T)alk -> (D)顯示上幾次熱訊`,
+     * following PyPtt's `_api_get_waterball.py` pagination (`Ctrl+F`) and post-action (`C/M/R`) flow.
+     */
+    suspend fun fetchWaterballs(
+        userId: String,
+        password: String,
+        postAction: WaterballPostAction = WaterballPostAction.KEEP,
+        isCancelled: () -> Boolean = { false }
+    ): Result<List<PttWaterballItem>> = withContext(Dispatchers.IO) {
+        withPersistentReader(userId, password, isCancelled) { session, markCommitted ->
+            if (isCancelled()) throw CancellationException("Layer popped")
+            session.returnToMainMenu()
+
+            val seqT = session.updateSequence()
+            session.send("T\r")
+            session.waitForAny(
+                tokens = listOf("顯示上幾次熱訊", "線上使用者列表", "查詢網友", "聊天說話"),
+                afterSequence = seqT,
+                timeoutMs = 4500L
+            )
+
+            val seqD = session.updateSequence()
+            session.send("D\r")
+            var screen = session.waitForScreenSettled(afterSequence = seqD, quietMs = 140L, maxWaitMs = 1200L)
+
+            if (BbsWaterballHelpers.isNoWaterballRecordScreen(screen)) {
+                session.send("q")
+                delay(120)
+                session.returnToMainMenu()
+                return@withPersistentReader emptyList()
+            }
+
+            val collectedScreens = mutableListOf<String>()
+            var reachedEnd = false
+            for (page in 0 until 10) {
+                if (isCancelled()) {
+                    session.send("q")
+                    delay(100)
+                    session.returnToMainMenu()
+                    throw CancellationException("Layer popped")
+                }
+                if (BbsWaterballHelpers.isNoWaterballRecordScreen(screen)) {
+                    session.send("q")
+                    delay(120)
+                    session.returnToMainMenu()
+                    return@withPersistentReader emptyList()
+                }
+                collectedScreens.add(screen)
+
+                if (BbsWaterballHelpers.isWaterballListEnd(screen) || !BbsWaterballHelpers.isInWaterballList(screen)) {
+                    reachedEnd = true
+                    break
+                }
+
+                val seqNext = session.updateSequence()
+                session.send("\u0006") // Ctrl+F next page
+                screen = session.waitForScreenSettled(afterSequence = seqNext, quietMs = 140L, maxWaitMs = 1000L)
+            }
+
+            if (reachedEnd || collectedScreens.isNotEmpty()) {
+                val seqQ = session.updateSequence()
+                session.send("q")
+                var exitScreen = session.waitForScreenSettled(afterSequence = seqQ, quietMs = 150L, maxWaitMs = 1000L)
+
+                if (BbsWaterballHelpers.isWaterballPostActionPrompt(exitScreen)) {
+                    if (postAction != WaterballPostAction.KEEP) {
+                        markCommitted()
+                    }
+                    val seqAction = session.updateSequence()
+                    session.send("${postAction.bbsKey}\r")
+                    exitScreen = session.waitForScreenSettled(afterSequence = seqAction, quietMs = 150L, maxWaitMs = 1000L)
+                }
+
+                if (BbsWaterballHelpers.isWaterballCleanupPrompt(exitScreen)) {
+                    val confirmKey = if (postAction == WaterballPostAction.CLEAR) "y\r" else "n\r"
+                    val seqConfirm = session.updateSequence()
+                    session.send(confirmKey)
+                    session.waitForScreenSettled(afterSequence = seqConfirm, quietMs = 150L, maxWaitMs = 1000L)
+                }
+            }
+
+            session.returnToMainMenu()
+            BbsWaterballHelpers.parseWaterballScreens(collectedScreens)
+        }
+    }
+
+    /**
+     * Throws a single-line PTT waterball to an online user via
+     * `Main Menu -> (T)alk -> (U)線上使用者列表 -> s<targetId> -> w`,
+     * following PTTLibrary's `throwWaterBall` sequence.
+     */
+    suspend fun throwWaterball(
+        userId: String,
+        password: String,
+        targetId: String,
+        content: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val cleanTarget = targetId.trim()
+        val cleanContent = BbsWaterballHelpers.sanitizeWaterballContent(content)
+        if (cleanTarget.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("請輸入對方 PTT 帳號"))
+        }
+        if (cleanContent.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("水球內容不可為空"))
+        }
+
+        withPersistentReader(userId, password) { session, markCommitted ->
+            session.returnToMainMenu()
+
+            val seqT = session.updateSequence()
+            session.send("T\r")
+            session.waitForAny(
+                tokens = listOf("線上使用者列表", "顯示上幾次熱訊", "查詢網友", "聊天說話"),
+                afterSequence = seqT,
+                timeoutMs = 4500L
+            )
+
+            val seqU = session.updateSequence()
+            session.send("U\r")
+            session.waitForScreenSettled(afterSequence = seqU, quietMs = 160L, maxWaitMs = 1200L)
+
+            val seqSearch = session.updateSequence()
+            session.send("s")
+            session.waitForScreenSettled(afterSequence = seqSearch, quietMs = 100L, maxWaitMs = 700L)
+
+            val seqId = session.updateSequence()
+            session.send("$cleanTarget\r")
+            val afterSearch = session.waitForScreenSettled(afterSequence = seqId, quietMs = 180L, maxWaitMs = 1100L)
+            if (BbsWaterballHelpers.isTargetUnavailableText(afterSearch)) {
+                session.returnToMainMenu()
+                throw IllegalStateException("找不到使用者或對方不在線上：$cleanTarget")
+            }
+
+            val seqW = session.updateSequence()
+            session.send("w")
+            var afterW = session.waitForScreenSettled(afterSequence = seqW, quietMs = 180L, maxWaitMs = 1100L)
+
+            if (BbsWaterballHelpers.isPagerClosedPrompt(afterW)) {
+                val seqPager = session.updateSequence()
+                session.send("y")
+                afterW = session.waitForScreenSettled(afterSequence = seqPager, quietMs = 180L, maxWaitMs = 1100L)
+            }
+
+            if (BbsWaterballHelpers.isTargetUnavailableText(afterW)) {
+                session.returnToMainMenu()
+                throw IllegalStateException("對方目前不在線上或暫不接受水球")
+            }
+            if (!BbsWaterballHelpers.isThrowWaterballPrompt(afterW, cleanTarget)) {
+                session.returnToMainMenu()
+                throw IllegalStateException("對方目前不在線上或無法開啟水球輸入（請改用站內信）")
+            }
+
+            markCommitted()
+            val seqSend = session.updateSequence()
+            session.send("$cleanContent\r\r")
+            session.waitForScreenSettled(afterSequence = seqSend, quietMs = 200L, maxWaitMs = 1200L)
+
+            session.returnToMainMenu()
             Unit
         }
     }

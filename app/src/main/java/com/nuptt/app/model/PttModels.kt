@@ -236,3 +236,25 @@ data class PttMailDetail(
     val originLines: List<String>,
     val rawBodyText: String
 )
+
+enum class WaterballType {
+    SEND,
+    CATCH
+}
+
+enum class WaterballPostAction(val bbsKey: String, val label: String) {
+    KEEP("R", "保留紀錄"),
+    MAILBOX("M", "存入信箱"),
+    CLEAR("C", "清除紀錄")
+}
+
+/**
+ * A single PTT waterball (`熱訊`) record parsed from `Main Menu -> (T)alk -> (D)顯示上幾次熱訊`.
+ */
+data class PttWaterballItem(
+    val type: WaterballType,
+    val targetId: String,
+    val content: String,
+    val dateText: String
+)
+
