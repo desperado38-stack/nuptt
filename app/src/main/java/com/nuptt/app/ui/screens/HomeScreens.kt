@@ -51,6 +51,8 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
@@ -152,6 +154,8 @@ fun HomeRootScreen(
     onChangeFontSizeSp: (Int) -> Unit,
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
+    onExportProfile: () -> Unit = {},
+    onImportProfile: () -> Unit = {},
     onPullRefreshLanding: () -> Unit,
     onRequestCoverEnrichment: (List<String>) -> Unit = {},
     getCustomHotTabListState: (String) -> LazyListState = { LazyListState() },
@@ -435,7 +439,9 @@ fun HomeRootScreen(
                 onOpenCoverSettings = onOpenCoverOptions,
                 onChangeFontSizeSp = onChangeFontSizeSp,
                 onClearHistory = onClearHistory,
-                onClearCache = onClearCache
+                onClearCache = onClearCache,
+                onExportProfile = onExportProfile,
+                onImportProfile = onImportProfile
             )
         }
     }
@@ -1241,7 +1247,9 @@ private fun MoreTabContent(
     onOpenCoverSettings: () -> Unit,
     onChangeFontSizeSp: (Int) -> Unit,
     onClearHistory: () -> Unit,
-    onClearCache: () -> Unit
+    onClearCache: () -> Unit,
+    onExportProfile: () -> Unit = {},
+    onImportProfile: () -> Unit = {}
 ) {
     val activeConnectionMode = if (loggedInUser == null) PttConnectionMode.WEB_ONLY else connectionMode
 
@@ -1513,6 +1521,8 @@ private fun MoreTabContent(
             MoreMenuRow(Icons.Default.Bookmark, "收集冊", "已收藏 $bookmarkCount 篇文章", onOpenBookmarks)
             MoreMenuRow(Icons.Default.TrackChanges, "推文追蹤", "追蹤中 $trackedCount 篇文章", onOpenTracked)
             MoreMenuRow(Icons.Default.Newspaper, "編輯自選熱門看板", "勾選自選熱門看板或重設個人化設定", onOpenCoverSettings)
+            MoreMenuRow(Icons.Default.FileUpload, "匯出個人設定檔", "儲存帳號 ID、字體、自選熱門順序與個人資料（不含密碼）", onExportProfile)
+            MoreMenuRow(Icons.Default.FileDownload, "匯入個人設定檔", "從 .json 備份檔還原設定並覆蓋目前資料", onImportProfile)
             MoreMenuRow(Icons.Default.DeleteSweep, "清除歷史紀錄", "目前已記錄 $historyCount 篇瀏覽文章", onClearHistory)
             MoreMenuRow(Icons.Default.CleaningServices, "清除圖片與網頁快取", "釋放本機高畫質縮圖快取空間", onClearCache)
             MoreMenuRow(Icons.Default.Info, "關於 NuPTT v2.4.16", "零廣告・無背景排程・發文編輯刪文與私訊・三段熱門演算法・Web/混合/純PTT三段連線", {})

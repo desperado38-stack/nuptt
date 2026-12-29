@@ -7,6 +7,7 @@ import coil.imageLoader
 import com.nuptt.app.NuPttApplication
 import com.nuptt.app.data.ImageGallerySaver
 import com.nuptt.app.data.LocalStore
+import com.nuptt.app.data.ProfileBackupManager
 import com.nuptt.app.data.PttBbsSessionClient
 import com.nuptt.app.data.PttDualChannelMerger
 import com.nuptt.app.data.PttRepository
@@ -2579,6 +2580,70 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             )
         }
+    }
+
+    // ---- Profile Backup & Restore (account IDs only; passwords never exported) ----
+
+    fun buildProfileBackupJson(): String {
+        return ProfileBackupManager.serialize(localStore.buildProfileBackup())
+    }
+
+    fun prepareImportProfileBackup(rawJson: String) {
+        ProfileBackupManager.parse(rawJson).fold(
+            onSuccess = { backup ->
+                _uiState.update { it.copy(pendingImportBackup = backup) }
+            },
+            onFailure = { err ->
+                _uiState.update {
+                    it.copy(toastMessage = err.localizedMessage ?: "匯入失敗：設定檔格式錯誤")
+                }
+            }
+        )
+    }
+
+    fun cancelImportProfileBackup() {
+        _uiState.update { it.copy(pendingImportBackup = null) }
+    }
+
+    fun confirmImportProfileBackup() {
+        val backup = _uiState.value.pendingImportBackup ?: return
+        val prevBoards = _uiState.value.customHotBoards
+        localStore.applyProfileBackup(backup)
+
+        val restoredBoards = localStore.getCustomHotBoards()
+        val restoredFontSp = localStore.getArticleFontSizeSp()
+        val restoredShowImages = localStore.getShowCoverImages()
+        val restoredShowSnippets = localStore.getShowCoverSnippets()
+        val restoredConnMode = localStore.getConnectionMode()
+        val restoredRankMode = localStore.getHotRankingMode()
+        val restoredCloudProxy = localStore.getCloudImageProxyEnabled()
+        val restoredBookmarks = localStore.getBookmarks()
+        val restoredTracked = localStore.getTrackedArticles()
+        val restoredAccountIds = localStore.getRememberedAccountIds()
+
+        _uiState.update { state ->
+            state.copy(
+                pendingImportBackup = null,
+                customHotBoards = restoredBoards,
+                articleFontSizeSp = restoredFontSp,
+                showCoverImages = restoredShowImages,
+                showCoverSnippets = restoredShowSnippets,
+                connectionMode = restoredConnMode,
+                hotRankingMode = restoredRankMode,
+                cloudImageProxyEnabled = restoredCloudProxy,
+                bookmarkedArticles = restoredBookmarks,
+                trackedArticles = restoredTracked,
+                savedAccountUsernames = restoredAccountIds,
+                toastMessage = "已匯入設定檔（${restoredBoards.size} 個自選板、字體 ${restoredFontSp}sp）"
+            )
+        }
+        if (restoredBoards != prevBoards) {
+            refreshCustomHotCombined(forceNetwork = false, silent = false)
+        }
+    }
+
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
     }
 
     fun consumeToast() {

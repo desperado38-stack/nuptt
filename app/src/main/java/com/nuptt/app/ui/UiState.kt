@@ -1,5 +1,6 @@
 package com.nuptt.app.ui
 
+import com.nuptt.app.data.NuPttProfileBackup
 import com.nuptt.app.model.ArticleDetail
 import com.nuptt.app.model.ArticleSummary
 import com.nuptt.app.model.BoardItem
@@ -212,5 +213,6 @@ data class NuPttUiState(
     val showPushSheetFor: Pair<ArticleDetail, ArticleSummary>? = null,
     val showReplySheetFor: ArticleDetail? = null,
     val isSubmittingInteraction: Boolean = false,
+    val pendingImportBackup: NuPttProfileBackup? = null,
     val toastMessage: String? = null
 )

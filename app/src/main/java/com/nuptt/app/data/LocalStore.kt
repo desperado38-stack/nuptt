@@ -42,6 +42,8 @@ class LocalStore(context: Context) {
         private const val KEY_CONNECTION_MODE = "ptt_connection_mode"
         private const val KEY_HOT_RANKING_MODE = "hot_ranking_mode"
         private const val KEY_CLOUD_IMAGE_PROXY_ENABLED = "cloud_image_proxy_enabled"
+        private const val KEY_REMEMBERED_ACCOUNT_IDS = "remembered_account_ids"
+        private const val KEY_REMEMBERED_ACTIVE_ACCOUNT = "remembered_active_account"
 
         val DEFAULT_CUSTOM_HOT_BOARDS = listOf(
             "gossiping",
@@ -341,6 +343,90 @@ class LocalStore(context: Context) {
 
     fun setCloudImageProxyEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CLOUD_IMAGE_PROXY_ENABLED, enabled).apply()
+    }
+
+    // ---- Profile Backup & Restore (account IDs only; passwords never exported) ----
+
+    fun getRememberedAccountIds(): List<String> {
+        val fromVault = getSavedAccounts().map { it.username.trim() }.filter { it.isNotEmpty() }
+        val fromPrefs = runCatching {
+            val raw = prefs.getString(KEY_REMEMBERED_ACCOUNT_IDS, null) ?: return@runCatching emptyList()
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }.getOrDefault(emptyList())
+        return (fromVault + fromPrefs).distinctBy { it.lowercase(Locale.ROOT) }
+    }
+
+    fun getRememberedActiveAccountId(): String? {
+        return getSavedAccount()?.first
+            ?: prefs.getString(KEY_REMEMBERED_ACTIVE_ACCOUNT, null)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun buildProfileBackup(): NuPttProfileBackup {
+        return NuPttProfileBackup(
+            version = ProfileBackupManager.CURRENT_VERSION,
+            exportedAtMs = System.currentTimeMillis(),
+            accountIds = getRememberedAccountIds(),
+            activeAccountId = getRememberedActiveAccountId(),
+            articleFontSizeSp = getArticleFontSizeSp(),
+            customHotBoards = getCustomHotBoards(),
+            showCoverImages = getShowCoverImages(),
+            showCoverSnippets = getShowCoverSnippets(),
+            connectionMode = getConnectionMode(),
+            hotRankingMode = getHotRankingMode(),
+            cloudImageProxyEnabled = getCloudImageProxyEnabled(),
+            bookmarks = getBookmarks(),
+            trackedArticles = getTrackedArticles(),
+            recentGlobalSearches = getRecentGlobalSearches()
+        )
+    }
+
+    /**
+     * Full overwrite restore of all profile backup fields.
+     * Note: Saved passwords in Keystore are only cleared if you explicitly log out;
+     * imported account IDs are stored in [KEY_REMEMBERED_ACCOUNT_IDS] for quick re-login.
+     */
+    fun applyProfileBackup(backup: NuPttProfileBackup) {
+        val cleanBoards = backup.customHotBoards.ifEmpty { DEFAULT_CUSTOM_HOT_BOARDS }
+        val boardsArr = JSONArray().apply { cleanBoards.forEach { put(it) } }
+        val idsArr = JSONArray().apply {
+            backup.accountIds
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+                .forEach { put(it) }
+        }
+        val searchArr = JSONArray().apply {
+            backup.recentGlobalSearches.forEach { rec ->
+                put(
+                    JSONObject().apply {
+                        put("mode", rec.mode.name)
+                        put("keyword", rec.keyword)
+                    }
+                )
+            }
+        }
+
+        prefs.edit()
+            .putString(KEY_CUSTOM_HOT_BOARDS, boardsArr.toString())
+            .putInt(KEY_ARTICLE_FONT_SP, backup.articleFontSizeSp.coerceIn(15, 22))
+            .putBoolean(KEY_SHOW_COVER_IMAGES, backup.showCoverImages)
+            .putBoolean(KEY_SHOW_COVER_SNIPPETS, backup.showCoverSnippets)
+            .putString(KEY_CONNECTION_MODE, backup.connectionMode.name)
+            .putBoolean(KEY_DUAL_CHANNEL_ENABLED, backup.connectionMode != PttConnectionMode.WEB_ONLY)
+            .putString(KEY_HOT_RANKING_MODE, backup.hotRankingMode.name)
+            .putBoolean(KEY_CLOUD_IMAGE_PROXY_ENABLED, backup.cloudImageProxyEnabled)
+            .putString(KEY_REMEMBERED_ACCOUNT_IDS, idsArr.toString())
+            .putString(KEY_REMEMBERED_ACTIVE_ACCOUNT, backup.activeAccountId.orEmpty())
+            .putString(KEY_BOOKMARKS, serializeArticleList(backup.bookmarks))
+            .putString(KEY_TRACKED_PUSHES, serializeArticleList(backup.trackedArticles))
+            .putString(KEY_GLOBAL_SEARCHES, searchArr.toString())
+            .apply()
     }
 
     private fun readBoardList(key: String): List<BoardItem> {

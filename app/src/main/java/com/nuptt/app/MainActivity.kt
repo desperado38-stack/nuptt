@@ -7,14 +7,28 @@ import com.nuptt.app.model.BoardSearchMode
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.nuptt.app.ui.theme.NuPttElevatedBg
+import com.nuptt.app.ui.theme.NuPttPopCyan
+import com.nuptt.app.ui.theme.NuPttTextPrimary
+import com.nuptt.app.ui.theme.NuPttTextSecondary
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuptt.app.ui.MainTab
 import com.nuptt.app.ui.MainViewModel
@@ -79,6 +93,36 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                val exportProfileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    runCatching {
+                        val json = vm.buildProfileBackupJson()
+                        contentResolver.openOutputStream(uri)?.use { stream ->
+                            stream.write(json.toByteArray(Charsets.UTF_8))
+                            stream.flush()
+                        } ?: error("無法開啟匯出檔案")
+                    }.fold(
+                        onSuccess = { vm.showToast("已匯出個人設定檔") },
+                        onFailure = { err -> vm.showToast("匯出失敗：${err.localizedMessage ?: "未知錯誤"}") }
+                    )
+                }
+
+                val importProfileLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    runCatching {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            stream.bufferedReader(Charsets.UTF_8).readText()
+                        } ?: error("無法讀取選取檔案")
+                    }.fold(
+                        onSuccess = { raw -> vm.prepareImportProfileBackup(raw) },
+                        onFailure = { err -> vm.showToast("讀取失敗：${err.localizedMessage ?: "未知錯誤"}") }
+                    )
+                }
+
                 // System back button pops one layer at a time with slide-out animation
                 BackHandler(
                     enabled = state.fullscreenImageUrl != null ||
@@ -130,6 +174,13 @@ class MainActivity : ComponentActivity() {
                             onChangeFontSizeSp = vm::setArticleFontSizeSp,
                             onClearHistory = vm::clearHistory,
                             onClearCache = vm::clearImageAndWebCache,
+                            onExportProfile = {
+                                val dateTag = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                                exportProfileLauncher.launch("nuptt-backup-$dateTag.json")
+                            },
+                            onImportProfile = {
+                                importProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
                             onRequestCoverEnrichment = vm::requestCoverEnrichment,
                             getCustomHotTabListState = { tabKey ->
                                 vm.scrollStore.customHotListState(com.nuptt.app.ui.NavigationScrollStore.HOME_HOT_FEED_KEY, tabKey)
@@ -467,6 +518,52 @@ class MainActivity : ComponentActivity() {
                         articles = state.trackedArticles,
                         onDismiss = { vm.setShowTrackedSheet(false) },
                         onOpenArticle = vm::openArticle
+                    )
+                }
+
+                state.pendingImportBackup?.let { backup ->
+                    val accountText = if (backup.accountIds.isEmpty()) {
+                        "無"
+                    } else {
+                        backup.accountIds.joinToString("、")
+                    }
+                    AlertDialog(
+                        onDismissRequest = vm::cancelImportProfileBackup,
+                        containerColor = NuPttElevatedBg,
+                        title = {
+                            Text(
+                                text = "確定匯入個人設定檔？",
+                                color = NuPttTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = buildString {
+                                    appendLine("匯入後將「直接覆蓋」目前裝置上的設定：")
+                                    appendLine("• 帳號 ID：$accountText（不含密碼）")
+                                    appendLine("• 字體大小：${backup.articleFontSizeSp}sp")
+                                    appendLine("• 自選熱門板：${backup.customHotBoards.size} 個（含順序）")
+                                    appendLine("• 收集冊：${backup.bookmarks.size} 篇")
+                                    appendLine("• 推文追蹤：${backup.trackedArticles.size} 篇")
+                                    appendLine("• 最近搜尋：${backup.recentGlobalSearches.size} 筆")
+                                    append("• 排序：${backup.hotRankingMode.label}／連線：${backup.connectionMode.label}")
+                                },
+                                color = NuPttTextSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = vm::confirmImportProfileBackup) {
+                                Text("確定覆蓋匯入", color = NuPttPopCyan, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = vm::cancelImportProfileBackup) {
+                                Text("取消", color = NuPttTextSecondary)
+                            }
+                        }
                     )
                 }
                 }
