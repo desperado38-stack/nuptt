@@ -159,6 +159,11 @@ enum class HotRankingMode(
         label = "緩慢",
         subtitle = "精選 24 小時內高推數沉澱爆文，8 分鐘刷新",
         cacheFreshMs = 480_000L
+    ),
+    UNIFIED(
+        label = "綜合",
+        subtitle = "單一演算法交錯呈現短／中／長時間熱門，並計入 X1～XX 爭議熱度，90 秒刷新",
+        cacheFreshMs = 90_000L
     )
 }
 

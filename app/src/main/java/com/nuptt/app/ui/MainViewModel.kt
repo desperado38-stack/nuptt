@@ -280,7 +280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 repository.rankBalancedCustomHot(
                     boardMap = state.customBoardHotMap,
                     nowSec = nowSec,
-                    maxTotal = if (mode == HotRankingMode.AGGRESSIVE) 60 else 45,
+                    maxTotal = if (mode == HotRankingMode.AGGRESSIVE || mode == HotRankingMode.UNIFIED) 60 else 45,
                     mode = mode
                 )
             } else {

@@ -75,16 +75,19 @@ class PttRepository(
             HotRankingMode.AGGRESSIVE -> 10
             HotRankingMode.STANDARD -> 8
             HotRankingMode.SLOW -> 10
+            HotRankingMode.UNIFIED -> 10
         }
         val perBoardTake = when (mode) {
             HotRankingMode.AGGRESSIVE -> 14
             HotRankingMode.STANDARD -> 8
             HotRankingMode.SLOW -> 12
+            HotRankingMode.UNIFIED -> 14
         }
         val maxTotal = when (mode) {
             HotRankingMode.AGGRESSIVE -> 50
             HotRankingMode.STANDARD -> 36
             HotRankingMode.SLOW -> 40
+            HotRankingMode.UNIFIED -> 50
         }
         val siteTopBoards = hotBoards.take(topBoardCount).map { it.name }
 
@@ -139,7 +142,7 @@ class PttRepository(
             boardMap[board] = list
         }
 
-        val maxTotal = if (mode == HotRankingMode.AGGRESSIVE) 60 else 45
+        val maxTotal = if (mode == HotRankingMode.AGGRESSIVE || mode == HotRankingMode.UNIFIED) 60 else 45
         val combined = rankBalancedCustomHot(boardMap, nowSec, maxTotal = maxTotal, mode = mode)
         combined to boardMap
     }
@@ -150,6 +153,15 @@ class PttRepository(
         maxTotal: Int = 60,
         mode: HotRankingMode = HotRankingMode.AGGRESSIVE
     ): List<ArticleSummary> {
+        if (mode == HotRankingMode.UNIFIED) {
+            return rankArticlesByHeatAndBurst(
+                articles = boardMap.values.flatten(),
+                nowSec = nowSec,
+                maxTotal = maxTotal,
+                mode = HotRankingMode.UNIFIED
+            )
+        }
+
         data class ScoredEntry(val article: ArticleSummary, val balancedScore: Double)
         val scoredPool = mutableListOf<ScoredEntry>()
 
@@ -167,11 +179,13 @@ class PttRepository(
             HotRankingMode.AGGRESSIVE -> 0.50
             HotRankingMode.STANDARD -> 0.55
             HotRankingMode.SLOW -> 0.52
+            HotRankingMode.UNIFIED -> 0.50
         }
         val decayStep = when (mode) {
             HotRankingMode.AGGRESSIVE -> 0.35
             HotRankingMode.STANDARD -> 0.38
             HotRankingMode.SLOW -> 0.38
+            HotRankingMode.UNIFIED -> 0.35
         }
 
         for ((_, list) in boardMap) {
@@ -263,6 +277,7 @@ class PttRepository(
             HotRankingMode.AGGRESSIVE -> 15
             HotRankingMode.STANDARD -> 20
             HotRankingMode.SLOW -> 30
+            HotRankingMode.UNIFIED -> 15
         }
         val recommendDeferred = async {
             semaphore.withPermit {
@@ -285,10 +300,10 @@ class PttRepository(
         val latestPage = latestPageDeferred.await()
         val latestList = latestPage?.articles.orEmpty().toMutableList()
 
-        // In AGGRESSIVE mode, fast-moving boards (like Gossiping/HatePolitics on election night)
+        // In AGGRESSIVE / UNIFIED mode, fast-moving boards (like Gossiping/HatePolitics on election night)
         // roll over index.html frequently, leaving < 16 posts; pull prevPageUrl (`上頁`) too!
         val prevUrl = latestPage?.prevPageUrl
-        if (mode == HotRankingMode.AGGRESSIVE && latestList.size < 16 && prevUrl != null) {
+        if ((mode == HotRankingMode.AGGRESSIVE || mode == HotRankingMode.UNIFIED) && latestList.size < 16 && prevUrl != null) {
             val prevArticles = semaphore.withPermit {
                 runCatching {
                     val prevHtml = fetchHtml(prevUrl, forceNetwork)
@@ -322,6 +337,16 @@ class PttRepository(
                     candidates.addAll(latestList.filter { it.pushScore >= 10 })
                 }
             }
+            HotRankingMode.UNIFIED -> {
+                candidates.addAll(
+                    latestList.filter { art ->
+                        val ageSec = if (art.timestampSeconds > 0L) (nowSec - art.timestampSeconds) else Long.MAX_VALUE
+                        val heat = kotlin.math.abs(art.pushScore)
+                        heat >= 4 || (ageSec in 0L..1200L && heat >= 1)
+                    }
+                )
+                candidates.addAll(recommendList.take(24))
+            }
         }
         if (candidates.isEmpty()) {
             candidates.addAll(latestList.take(14))
@@ -331,6 +356,7 @@ class PttRepository(
             HotRankingMode.AGGRESSIVE -> 24
             HotRankingMode.STANDARD -> 18
             HotRankingMode.SLOW -> 20
+            HotRankingMode.UNIFIED -> 24
         }
         rankArticlesByHeatAndBurst(
             articles = candidates,
@@ -376,6 +402,10 @@ class PttRepository(
                     !it.category.equals("公告", true) &&
                     !it.title.contains("[公告]")
             }
+        if (mode == HotRankingMode.UNIFIED) {
+            return interleaveUnifiedSlots(deduped, nowSec, maxTotal)
+        }
+
         val clusterCounts = if (mode == HotRankingMode.AGGRESSIVE) {
             val recentForClusters = deduped.filter {
                 it.timestampSeconds <= 0L || (nowSec - it.timestampSeconds) <= 4L * 3600L
@@ -399,10 +429,80 @@ class PttRepository(
     }
 
     /**
+     * Interleaves articles across three time windows in a fixed `[SHORT, SHORT, MEDIUM, MEDIUM, LONG]`
+     * cycle so short-term bursts, mid-term topics, and 24-hour classics are all visible without
+     * hard board or `Re:` caps. When a bucket runs empty, the highest-scoring head among remaining
+     * non-empty buckets fills the slot.
+     */
+    internal fun interleaveUnifiedSlots(
+        articles: List<ArticleSummary>,
+        nowSec: Long,
+        maxTotal: Int
+    ): List<ArticleSummary> {
+        if (articles.isEmpty() || maxTotal <= 0) return emptyList()
+
+        data class ScoredArticle(val article: ArticleSummary, val score: Double)
+
+        val shortPool = ArrayDeque<ScoredArticle>()
+        val mediumPool = ArrayDeque<ScoredArticle>()
+        val longPool = ArrayDeque<ScoredArticle>()
+        val overflowPool = ArrayDeque<ScoredArticle>()
+
+        val shortTemp = mutableListOf<ScoredArticle>()
+        val mediumTemp = mutableListOf<ScoredArticle>()
+        val longTemp = mutableListOf<ScoredArticle>()
+        val overflowTemp = mutableListOf<ScoredArticle>()
+
+        for (art in articles) {
+            val ageHours = if (art.timestampSeconds > 0L) {
+                (nowSec - art.timestampSeconds).coerceAtLeast(60L) / 3600.0
+            } else {
+                Double.MAX_VALUE
+            }
+            val scored = ScoredArticle(art, computeHeatScore(art, nowSec, HotRankingMode.UNIFIED))
+            when {
+                ageHours <= 2.0 -> shortTemp.add(scored)
+                ageHours <= 8.0 -> mediumTemp.add(scored)
+                ageHours <= 24.0 -> longTemp.add(scored)
+                else -> overflowTemp.add(scored)
+            }
+        }
+
+        shortTemp.sortedByDescending { it.score }.forEach { shortPool.addLast(it) }
+        mediumTemp.sortedByDescending { it.score }.forEach { mediumPool.addLast(it) }
+        longTemp.sortedByDescending { it.score }.forEach { longPool.addLast(it) }
+        overflowTemp.sortedByDescending { it.score }.forEach { overflowPool.addLast(it) }
+
+        val pattern = listOf(shortPool, shortPool, mediumPool, mediumPool, longPool)
+        val primaryPools = listOf(shortPool, mediumPool, longPool)
+        val result = ArrayList<ArticleSummary>(minOf(maxTotal, articles.size))
+        var slotIdx = 0
+
+        while (result.size < maxTotal) {
+            val targetPool = pattern[slotIdx % pattern.size]
+            slotIdx++
+
+            val picked = if (targetPool.isNotEmpty()) {
+                targetPool.removeFirst()
+            } else {
+                val bestFallback = primaryPools
+                    .filter { it.isNotEmpty() }
+                    .maxByOrNull { it.first().score }
+                    ?: overflowPool.takeIf { it.isNotEmpty() }
+                bestFallback?.removeFirst()
+            } ?: break
+
+            result.add(picked.article)
+        }
+        return result
+    }
+
+    /**
      * Computes heat score according to the selected [mode]:
      * - [HotRankingMode.AGGRESSIVE]: velocity + surge boost (up to 4.5x in 90 min) + steep decay (`pow(1.48)`)
      * - [HotRankingMode.STANDARD]: exact v2.0.0 formula `(effectivePushes + 8) / (ageHours + 1.5)^1.15` (72h cutoff)
      * - [HotRankingMode.SLOW]: settled 24-hour digest favoring high-push/爆 posts with gentle decay (`age + 4.0`, `pow(0.85)`)
+     * - [HotRankingMode.UNIFIED]: multi-window formula treating `X1`~`XX` identically to positive pushes via `abs(pushScore)`
      */
     fun computeHeatScore(
         article: ArticleSummary,
@@ -473,6 +573,43 @@ class PttRepository(
                 }
                 ((effectivePushes + 4.0) / (ageHours + 4.0).pow(0.85)) *
                     highVolumeBoost * windowFactor
+            }
+
+            HotRankingMode.UNIFIED -> {
+                val heat = kotlin.math.abs(article.pushScore).coerceAtLeast(1).toDouble()
+                val ageMinutes = if (article.timestampSeconds > 0L) {
+                    ((nowSec - article.timestampSeconds).coerceAtLeast(60L) / 60.0)
+                } else {
+                    1800.0
+                }
+                val ageHours = ageMinutes / 60.0
+
+                when {
+                    ageHours <= 2.0 -> {
+                        val velocityPerMin = heat / ageMinutes.coerceAtLeast(2.0)
+                        val surge = 1.0 + minOf(velocityPerMin * 0.60, 2.2)
+                        ((heat + 5.0) / (ageHours + 0.35).pow(1.25)) * surge
+                    }
+                    ageHours <= 8.0 -> {
+                        (heat + 6.0) / (ageHours + 1.5).pow(1.05)
+                    }
+                    ageHours <= 24.0 -> {
+                        val highVolumeBoost = when {
+                            heat >= 99.0 -> 1.30
+                            heat >= 50.0 -> 1.15
+                            else -> 1.0
+                        }
+                        ((heat + 4.0) / (ageHours + 4.0).pow(0.70)) * highVolumeBoost
+                    }
+                    else -> {
+                        val highVolumeBoost = when {
+                            heat >= 99.0 -> 1.30
+                            heat >= 50.0 -> 1.15
+                            else -> 1.0
+                        }
+                        ((heat + 4.0) / (ageHours + 4.0).pow(0.70)) * highVolumeBoost * 0.08
+                    }
+                }
             }
         }
     }

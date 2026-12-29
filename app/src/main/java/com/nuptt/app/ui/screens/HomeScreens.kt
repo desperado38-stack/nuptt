@@ -1329,14 +1329,15 @@ private fun MoreTabContent(
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     HotRankingMode.entries.forEach { mode ->
                         val selected = mode == hotRankingMode
                         val modePrefix = when (mode) {
-                            HotRankingMode.AGGRESSIVE -> "🔥 "
-                            HotRankingMode.STANDARD -> "⚖️ "
-                            HotRankingMode.SLOW -> "🐢 "
+                            HotRankingMode.AGGRESSIVE -> "🔥"
+                            HotRankingMode.STANDARD -> "⚖️"
+                            HotRankingMode.SLOW -> "🐢"
+                            HotRankingMode.UNIFIED -> "🧭"
                         }
                         Box(
                             modifier = Modifier
@@ -1349,13 +1350,14 @@ private fun MoreTabContent(
                                     shape = RoundedCornerShape(8.dp)
                                 )
                                 .clickable { onSelectHotRankingMode(mode) }
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = 8.dp, horizontal = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "$modePrefix${mode.label}",
+                                text = "$modePrefix ${mode.label}",
                                 color = if (selected) Color.White else NuPttTextSecondary,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
+                                maxLines = 1,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                             )
                         }
