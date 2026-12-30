@@ -3,6 +3,7 @@ package com.nuptt.app.ui.screens
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -362,7 +363,12 @@ fun HotFeedPagerBody(
             modifier = Modifier.fillMaxSize()
         ) { pageIdx ->
             val key = tabs[pageIdx]
-            val isLoadingTab = key != "NU_HOT" && key != "ALL_CUSTOM" && state.loadingCustomBoardTabs.contains(key)
+            val isSingleBoardTab = key != "NU_HOT" && key != "ALL_CUSTOM"
+            val headerOffset = if (isSingleBoardTab) 1 else 0
+            val boardLabel = remember(key) {
+                if (isSingleBoardTab) PttUrlAndImageHelper.resolveBoardLabel(key) else ""
+            }
+            val isLoadingTab = isSingleBoardTab && state.loadingCustomBoardTabs.contains(key)
             val isPullRefreshing = when (key) {
                 "NU_HOT" -> state.isRefreshingNuHot || state.isBackgroundRefreshingStartup
                 "ALL_CUSTOM" -> state.isRefreshingCustomHot
@@ -375,13 +381,13 @@ fun HotFeedPagerBody(
             }
             val tabListState = getTabListState(key)
 
-            LaunchedEffect(tabListState, list, state.showCoverImages, state.showCoverSnippets, pagerState.currentPage) {
+            LaunchedEffect(tabListState, list, state.showCoverImages, state.showCoverSnippets, pagerState.currentPage, headerOffset) {
                 if ((!state.showCoverImages && !state.showCoverSnippets) || list.isEmpty()) return@LaunchedEffect
                 if (kotlin.math.abs(pagerState.currentPage - pageIdx) > 1) return@LaunchedEffect
                 snapshotFlow {
                     val info = tabListState.layoutInfo.visibleItemsInfo
-                    val first = (info.firstOrNull()?.index ?: 0).coerceAtLeast(0)
-                    val last = (info.lastOrNull()?.index ?: 6).coerceAtLeast(first)
+                    val first = ((info.firstOrNull()?.index ?: 0) - headerOffset).coerceAtLeast(0)
+                    val last = ((info.lastOrNull()?.index ?: (6 + headerOffset)) - headerOffset).coerceAtLeast(first)
                     first to last
                 }.distinctUntilChanged().collect { (firstVis, lastVis) ->
                     val startIdx = firstVis.coerceAtLeast(0)
@@ -417,10 +423,10 @@ fun HotFeedPagerBody(
                         ) {
                             item {
                                 Text("此看板目前暫無熱門文章（可下拉重新整理）", color = NuPttTextSecondary)
-                                if (key != "ALL_CUSTOM") {
+                                if (isSingleBoardTab) {
                                     Spacer(Modifier.height(8.dp))
                                     TextButton(onClick = { onOpenBoard(key) }) {
-                                        Text("直接進入 $key 看板 ›", color = NuPttPopCyan)
+                                        Text("進入 $boardLabel 看板 ›", color = NuPttPopCyan, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -432,6 +438,28 @@ fun HotFeedPagerBody(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 24.dp)
                         ) {
+                            if (isSingleBoardTab) {
+                                item(key = "enter_board_header_$key") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(NuPttTopBlueDark)
+                                            .border(1.dp, NuPttPopCyan.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                            .clickable { onOpenBoard(key) }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "進入 $boardLabel 看板 ›",
+                                            color = NuPttPopCyan,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                            }
                             items(list, key = { it.url }) { article ->
                                 CoverStoryCard(
                                     article = article,
