@@ -324,7 +324,15 @@ fun HotFeedPagerBody(
                 }
                 Tab(
                     selected = pagerState.currentPage == index,
-                    onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                    onClick = {
+                        scope.launch {
+                            if (pagerState.currentPage == index) {
+                                getTabListState(key).animateScrollToItem(0)
+                            } else {
+                                pagerState.animateScrollToPage(index)
+                            }
+                        }
+                    },
                     text = {
                         Text(
                             text = title,
@@ -356,7 +364,7 @@ fun HotFeedPagerBody(
             val key = tabs[pageIdx]
             val isLoadingTab = key != "NU_HOT" && key != "ALL_CUSTOM" && state.loadingCustomBoardTabs.contains(key)
             val isPullRefreshing = when (key) {
-                "NU_HOT" -> state.isBackgroundRefreshingStartup
+                "NU_HOT" -> state.isRefreshingNuHot || state.isBackgroundRefreshingStartup
                 "ALL_CUSTOM" -> state.isRefreshingCustomHot
                 else -> state.refreshingCustomBoardTabs.contains(key)
             }
