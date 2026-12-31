@@ -1078,6 +1078,7 @@ class PttBbsSessionClient(
         isCancelled: () -> Boolean = { false },
         fullBbsOnly: Boolean = false,
         tailOnly: Boolean = false,
+        knownTailAnchors: List<String> = emptyList(),
         hasWebBodyProvider: () -> Boolean
     ): Result<PttDualChannelMerger.BbsArticleResult?> {
         if (!aid.startsWith("#")) {
@@ -1184,6 +1185,10 @@ class PttBbsSessionClient(
                                 captureCurrentViewport()
                             }
 
+                            var hitKnownAnchor = tailOnly &&
+                                knownTailAnchors.isNotEmpty() &&
+                                PttDualChannelMerger.screenContainsAnchorSequence(session.snapshot(), knownTailAnchors)
+
                             val tailPages = when {
                                 tailOnly && fullBbsOnly -> 28
                                 tailOnly -> 18
@@ -1191,21 +1196,30 @@ class PttBbsSessionClient(
                                 else -> 4
                             }
                             var missedTailFrames = 0
-                            for (upStep in 0 until tailPages) {
-                                if (isCancelled()) break
-                                val seqUp = session.updateSequence()
-                                session.send("\u001B[5~")
-                                session.waitForScreenSettled(afterSequence = seqUp, quietMs = 95L, maxWaitMs = 720L)
-                                val st = captureCurrentViewport()
-                                if (st == null) {
-                                    missedTailFrames++
-                                    if (missedTailFrames >= 2) break
-                                    continue
-                                }
-                                missedTailFrames = 0
-                                if (!st.isFallbackPct && st.startLine <= 1) {
-                                    isComplete = true
-                                    break
+                            if (!hitKnownAnchor) {
+                                for (upStep in 0 until tailPages) {
+                                    if (isCancelled()) break
+                                    val seqUp = session.updateSequence()
+                                    session.send("\u001B[5~")
+                                    session.waitForScreenSettled(afterSequence = seqUp, quietMs = 95L, maxWaitMs = 720L)
+                                    val snap = session.snapshot()
+                                    val st = PttDualChannelMerger.captureReaderViewport(snap, lineMap)
+                                    if (st == null) {
+                                        missedTailFrames++
+                                        if (missedTailFrames >= 2) break
+                                        continue
+                                    }
+                                    missedTailFrames = 0
+                                    if (!st.isFallbackPct && st.startLine <= 1) {
+                                        isComplete = true
+                                        break
+                                    }
+                                    if (tailOnly && knownTailAnchors.isNotEmpty() &&
+                                        PttDualChannelMerger.screenContainsAnchorSequence(snap, knownTailAnchors)
+                                    ) {
+                                        hitKnownAnchor = true
+                                        break
+                                    }
                                 }
                             }
                         }

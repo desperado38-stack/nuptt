@@ -64,6 +64,8 @@ data class ArticleScreenState(
     val syncedWithLiveBbs: Boolean = false,
     val liveAddedPushCount: Int = 0,
     val scrollToLatestPushToken: Int = 0,
+    val isLiveAutoFollow: Boolean = false,
+    val unseenNewPushCount: Int = 0,
     val error: String? = null
 )
 

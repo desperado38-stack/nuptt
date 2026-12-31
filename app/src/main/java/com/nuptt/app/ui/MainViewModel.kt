@@ -1265,9 +1265,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (activeMode == PttConnectionMode.PTT_ONLY) {
             val (userId, password) = creds!!
             val aid = resolvedAid!!
-            val hasExistingDetail = (_uiState.value.layerStack
+            val existingDetail = (_uiState.value.layerStack
                 .firstOrNull { it.layerId == layerId } as? ScreenLayer.Article)
-                ?.state?.detail != null
+                ?.state?.detail
+            val hasExistingDetail = existingDetail != null
+            val tailAnchors = existingDetail?.let {
+                PttDualChannelMerger.extractTailAnchorSigs(it.pushes)
+            }.orEmpty()
             updateArticleLayer(layerId) { it.copy(isSyncingLiveBbs = true) }
             viewModelScope.launch {
                 val res = bbsClient.fetchLiveArticleSupplement(
@@ -1279,6 +1283,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isCancelled = { !isLayerActive(layerId) },
                     fullBbsOnly = true,
                     tailOnly = hasExistingDetail,
+                    knownTailAnchors = tailAnchors,
                     hasWebBodyProvider = { false }
                 )
                 res.fold(
@@ -1290,13 +1295,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     bbsResult = liveBbs,
                                     existingDetail = prev.detail
                                 )
+                                val nextDetail = applyLocalArticleOverrides(merged ?: liveBbs.detail)
+                                val deltaPushes = if (prev.detail != null) {
+                                    (nextDetail.pushes.count { !it.isGapMarker } -
+                                        prev.detail.pushes.count { !it.isGapMarker }).coerceAtLeast(0)
+                                } else {
+                                    0
+                                }
                                 prev.copy(
-                                    detail = applyLocalArticleOverrides(merged ?: liveBbs.detail),
+                                    detail = nextDetail,
                                     isLoading = false,
                                     isRefreshing = false,
                                     isSyncingLiveBbs = false,
                                     syncedWithLiveBbs = true,
                                     liveAddedPushCount = addedFromBbs,
+                                    unseenNewPushCount = if (!scrollToNewestOnComplete && deltaPushes > 0) {
+                                        prev.unseenNewPushCount + deltaPushes
+                                    } else if (scrollToNewestOnComplete) {
+                                        0
+                                    } else {
+                                        prev.unseenNewPushCount
+                                    },
                                     scrollToLatestPushToken = if (scrollToNewestOnComplete) {
                                         prev.scrollToLatestPushToken + 1
                                     } else prev.scrollToLatestPushToken,
@@ -1306,7 +1325,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             if (isManualSync) {
                                 val latestCount = (_uiState.value.layerStack
                                     .firstOrNull { it.layerId == layerId } as? ScreenLayer.Article)
-                                    ?.state?.detail?.pushes?.size ?: previousPushCount
+                                    ?.state?.detail?.pushes?.count { !it.isGapMarker } ?: previousPushCount
                                 val diff = latestCount - previousPushCount
                                 val msg = when {
                                     diff > 0 -> "📡 PTT 主機已更新（新增 $diff 則推文）"
@@ -2745,6 +2764,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             toastMessage = err.localizedMessage ?: "下載更新檔失敗"
                         )
                     }
+                }
+            )
+        }
+    }
+
+    // ---- Live Auto-Follow & Unseen Push Badge ----
+
+    fun toggleLiveAutoFollow(layerId: String) {
+        updateArticleLayer(layerId) { prev ->
+            prev.copy(isLiveAutoFollow = !prev.isLiveAutoFollow)
+        }
+    }
+
+    fun clearUnseenNewPushes(layerId: String) {
+        updateArticleLayer(layerId) { prev ->
+            if (prev.unseenNewPushCount == 0) prev else prev.copy(unseenNewPushCount = 0)
+        }
+    }
+
+    fun silentLiveFollowSync(layerId: String) {
+        val layer = _uiState.value.layerStack
+            .firstOrNull { it.layerId == layerId } as? ScreenLayer.Article ?: return
+        val state = layer.state
+        if (!state.isLiveAutoFollow || state.isSyncingLiveBbs || state.isRefreshing || state.isLoading) return
+        val detail = state.detail ?: return
+        val creds = sessionCredentials ?: return
+        val aid = detail.aid ?: PttUrlAndImageHelper.filenameToAid(detail.id) ?: return
+        val anchors = PttDualChannelMerger.extractTailAnchorSigs(detail.pushes)
+        updateArticleLayer(layerId) { it.copy(isSyncingLiveBbs = true) }
+        viewModelScope.launch {
+            val res = bbsClient.fetchLiveArticleSupplement(
+                userId = creds.first,
+                password = creds.second,
+                board = state.summary.board,
+                aid = aid,
+                url = state.summary.url,
+                isCancelled = { !isLayerActive(layerId) },
+                fullBbsOnly = effectiveConnectionMode() == PttConnectionMode.PTT_ONLY,
+                tailOnly = true,
+                knownTailAnchors = anchors,
+                hasWebBodyProvider = { true }
+            )
+            res.fold(
+                onSuccess = { liveBbs ->
+                    if (liveBbs != null) {
+                        updateArticleLayer(layerId) { prev ->
+                            val (merged, addedFromBbs) = PttDualChannelMerger.mergeArticleDetails(
+                                webDetail = null,
+                                bbsResult = liveBbs,
+                                existingDetail = prev.detail
+                            )
+                            val nextDetail = applyLocalArticleOverrides(merged ?: liveBbs.detail)
+                            val delta = if (prev.detail != null) {
+                                (nextDetail.pushes.count { !it.isGapMarker } -
+                                    prev.detail.pushes.count { !it.isGapMarker }).coerceAtLeast(0)
+                            } else 0
+                            prev.copy(
+                                detail = nextDetail,
+                                isSyncingLiveBbs = false,
+                                syncedWithLiveBbs = true,
+                                liveAddedPushCount = if (addedFromBbs > 0) prev.liveAddedPushCount + addedFromBbs else prev.liveAddedPushCount,
+                                unseenNewPushCount = prev.unseenNewPushCount + delta
+                            )
+                        }
+                    } else {
+                        updateArticleLayer(layerId) { it.copy(isSyncingLiveBbs = false) }
+                    }
+                },
+                onFailure = {
+                    updateArticleLayer(layerId) { it.copy(isSyncingLiveBbs = false) }
                 }
             )
         }

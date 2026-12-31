@@ -354,6 +354,9 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPullRefresh = { vm.pullRefreshArticleLayer(layer.layerId) },
                                 onLoadLatestPushes = { vm.loadLatestPushesArticleLayer(layer.layerId) },
+                                onToggleLiveAutoFollow = { vm.toggleLiveAutoFollow(layer.layerId) },
+                                onSilentLiveFollowTick = { vm.silentLiveFollowSync(layer.layerId) },
+                                onClearUnseenNewPushes = { vm.clearUnseenNewPushes(layer.layerId) },
                                 onRetry = { vm.reloadArticleLayer(layer.layerId) }
                             )
                         }

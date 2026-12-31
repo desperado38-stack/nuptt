@@ -74,7 +74,8 @@ data class PushComment(
     val content: String,
     val dateTimeText: String,
     val ipText: String = "",
-    val imageUrls: List<String> = emptyList()
+    val imageUrls: List<String> = emptyList(),
+    val isGapMarker: Boolean = false
 )
 
 data class ArticleDetail(

@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
@@ -103,6 +104,7 @@ import com.nuptt.app.ui.components.LocalArticleBitmapCache
 import com.nuptt.app.ui.components.LocalCloudImageProxyEnabled
 import com.nuptt.app.ui.components.YoutubeStaticPreviewCard
 import com.nuptt.app.ui.components.prefetchInlineImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import com.nuptt.app.ui.theme.NuPttArticleHeaderBg
 import com.nuptt.app.ui.theme.NuPttCardBg
@@ -148,6 +150,9 @@ fun ArticleDetailScreen(
     onDeleteArticle: (ArticleSummary) -> Unit = {},
     onPullRefresh: () -> Unit,
     onLoadLatestPushes: () -> Unit = onPullRefresh,
+    onToggleLiveAutoFollow: () -> Unit = {},
+    onSilentLiveFollowTick: () -> Unit = {},
+    onClearUnseenNewPushes: () -> Unit = {},
     onRetry: () -> Unit
 ) {
     val context = LocalContext.current
@@ -181,12 +186,18 @@ fun ArticleDetailScreen(
         when (pushFilter) {
             PushFilterMode.ALL -> all
             PushFilterMode.AUTHOR_ONLY -> all.filter {
-                detail != null && it.userId.equals(detail.authorId, ignoreCase = true)
+                !it.isGapMarker && detail != null && it.userId.equals(detail.authorId, ignoreCase = true)
             }
-            PushFilterMode.PUSH_ONLY -> all.filter { it.tag == "推" }
-            PushFilterMode.BOO_ONLY -> all.filter { it.tag == "噓" }
-            PushFilterMode.WITH_IMAGE -> all.filter { it.imageUrls.isNotEmpty() }
+            PushFilterMode.PUSH_ONLY -> all.filter { !it.isGapMarker && it.tag == "推" }
+            PushFilterMode.BOO_ONLY -> all.filter { !it.isGapMarker && it.tag == "噓" }
+            PushFilterMode.WITH_IMAGE -> all.filter { !it.isGapMarker && it.imageUrls.isNotEmpty() }
         }
+    }
+    val totalPushCount = remember(detail) {
+        detail?.pushes?.count { !it.isGapMarker } ?: 0
+    }
+    val visiblePushCount = remember(filteredPushes) {
+        filteredPushes.count { !it.isGapMarker }
     }
 
     suspend fun scrollToNewestPushBottom() {
@@ -205,6 +216,29 @@ fun ArticleDetailScreen(
         if (articleState.scrollToLatestPushToken > 0) {
             yield()
             scrollToNewestPushBottom()
+        }
+    }
+
+    LaunchedEffect(articleState.isLiveAutoFollow) {
+        if (articleState.isLiveAutoFollow) {
+            while (true) {
+                delay(12_000L)
+                onSilentLiveFollowTick()
+            }
+        }
+    }
+
+    LaunchedEffect(listState, articleState.unseenNewPushCount) {
+        if (articleState.unseenNewPushCount > 0) {
+            snapshotFlow {
+                val info = listState.layoutInfo
+                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - 2
+            }.distinctUntilChanged().collect { nearBottom ->
+                if (nearBottom) {
+                    onClearUnseenNewPushes()
+                }
+            }
         }
     }
 
@@ -763,42 +797,80 @@ fun ArticleDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "推文區（顯示 ${filteredPushes.size} / 共 ${detail.pushes.size} 則）",
+                                            text = "推文區（顯示 $visiblePushCount / 共 $totalPushCount 則）",
                                             color = NuPttTextSecondary,
                                             fontSize = 13.sp,
                                             modifier = Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
                                         )
 
-                                        when {
-                                            articleState.isSyncingLiveBbs -> {
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    Icon(Icons.Default.Bolt, contentDescription = null, tint = NuPttPopCyan, modifier = Modifier.size(14.dp))
-                                                    Text("PTT 即時補齊中…", color = NuPttPopCyan, fontSize = 12.sp)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            when {
+                                                articleState.isSyncingLiveBbs -> {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Icon(Icons.Default.Bolt, contentDescription = null, tint = NuPttPopCyan, modifier = Modifier.size(14.dp))
+                                                        Text("PTT 即時補齊中…", color = NuPttPopCyan, fontSize = 12.sp)
+                                                    }
+                                                }
+                                                articleState.syncedWithLiveBbs -> {
+                                                    val badgeLabel = if (articleState.liveAddedPushCount > 0) {
+                                                        "⚡ +${articleState.liveAddedPushCount} 則"
+                                                    } else {
+                                                        "⚡ 即時同步"
+                                                    }
+                                                    Text(badgeLabel, color = NuPttPopCyan, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                                }
+                                                !isLoggedIn -> {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .border(1.dp, NuPttPopCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                                                            .clickable(onClick = onRequestLogin)
+                                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    ) {
+                                                        Text("⚡ 登入啟用即時推文", color = NuPttPopCyan, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                    }
                                                 }
                                             }
-                                            articleState.syncedWithLiveBbs -> {
-                                                val badgeLabel = if (articleState.liveAddedPushCount > 0) {
-                                                    "⚡ 已補齊 +${articleState.liveAddedPushCount} 則即時推文"
-                                                } else {
-                                                    "⚡ PTT 即時同步"
-                                                }
-                                                Text(badgeLabel, color = NuPttPopCyan, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                            }
-                                            !isLoggedIn -> {
-                                                Box(
+                                            if (isLoggedIn) {
+                                                val isLive = articleState.isLiveAutoFollow
+                                                Row(
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(12.dp))
-                                                        .border(1.dp, NuPttPopCyan.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                                                        .clickable(onClick = onRequestLogin)
-                                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                                        .background(
+                                                            if (isLive) NuPttHotRed.copy(alpha = 0.18f)
+                                                            else Color.Transparent
+                                                        )
+                                                        .border(
+                                                            1.dp,
+                                                            if (isLive) NuPttHotRed else NuPttDivider,
+                                                            RoundedCornerShape(12.dp)
+                                                        )
+                                                        .clickable(onClick = onToggleLiveAutoFollow)
+                                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Text("⚡ 登入啟用即時推文", color = NuPttPopCyan, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(6.dp)
+                                                            .clip(RoundedCornerShape(3.dp))
+                                                            .background(if (isLive) NuPttHotRed else NuPttTextSecondary)
+                                                    )
+                                                    Text(
+                                                        text = "Live 追更",
+                                                        color = if (isLive) NuPttHotRed else NuPttTextSecondary,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (isLive) FontWeight.Bold else FontWeight.Medium
+                                                    )
                                                 }
                                             }
                                         }
                                     }
 
-                                    if (detail.pushes.isNotEmpty()) {
+                                    if (totalPushCount > 0) {
                                         LazyRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             contentPadding = PaddingValues(vertical = 4.dp)
@@ -816,13 +888,13 @@ fun ArticleDetailScreen(
                                 }
                             }
 
-                            if (filteredPushes.isEmpty()) {
+                            if (visiblePushCount == 0 && filteredPushes.isEmpty()) {
                                 item(key = "empty_pushes") {
                                     Text(
                                         text = when {
-                                            detail.pushes.isEmpty() && articleState.isSyncingLiveBbs ->
+                                            totalPushCount == 0 && articleState.isSyncingLiveBbs ->
                                                 "正在從 PTT 主機即時同步最新推文…"
-                                            detail.pushes.isEmpty() ->
+                                            totalPushCount == 0 ->
                                                 "目前尚無推文"
                                             else ->
                                                 "沒有符合「${pushFilter.label}」條件的推文"
@@ -833,39 +905,111 @@ fun ArticleDetailScreen(
                                     )
                                 }
                             } else {
-                                items(filteredPushes, key = { "${it.floor}_${it.userId}" }) { push ->
-                                    PushCommentRow(
-                                        push = push,
-                                        isAuthor = detail.authorId.isNotEmpty() &&
-                                            push.userId.equals(detail.authorId, ignoreCase = true),
-                                        fontSizeSp = articleFontSizeSp,
-                                        onClickUser = { uid -> selectedPushUser = uid },
-                                        onOpenFullscreenImage = onOpenFullscreenImage
-                                    )
+                                itemsIndexed(
+                                    items = filteredPushes,
+                                    key = { idx, it ->
+                                        if (it.isGapMarker) "gap_$idx" else "${it.floor}_${it.userId}_$idx"
+                                    }
+                                ) { _, push ->
+                                    if (push.isGapMarker) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(NuPttArticleHeaderBg.copy(alpha = 0.55f))
+                                                .padding(vertical = 10.dp, horizontal = 14.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "⋯⋯ ${push.content.ifBlank { "中間略過未載入推文" }} ⋯⋯",
+                                                color = NuPttTextSecondary,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    } else {
+                                        PushCommentRow(
+                                            push = push,
+                                            isAuthor = detail.authorId.isNotEmpty() &&
+                                                push.userId.equals(detail.authorId, ignoreCase = true),
+                                            fontSizeSp = articleFontSizeSp,
+                                            onClickUser = { uid -> selectedPushUser = uid },
+                                            onOpenFullscreenImage = onOpenFullscreenImage
+                                        )
+                                    }
                                     HorizontalDivider(color = NuPttDivider, thickness = 0.6.dp)
                                 }
                             }
 
                             item(key = "load_latest_pushes_footer") {
-                                OutlinedButton(
-                                    enabled = !articleState.isRefreshing && !articleState.isSyncingLiveBbs,
-                                    onClick = onLoadLatestPushes,
-                                    shape = RoundedCornerShape(6.dp),
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (articleState.isRefreshing || articleState.isSyncingLiveBbs) {
-                                        CircularProgressIndicator(color = NuPttPopCyan, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("同步最新推文中…", color = NuPttPopCyan, fontSize = 14.sp)
-                                    } else {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, tint = NuPttTextPrimary, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("載入最新推文", color = NuPttTextPrimary, fontSize = 14.sp)
+                                    OutlinedButton(
+                                        enabled = !articleState.isRefreshing && !articleState.isSyncingLiveBbs,
+                                        onClick = onLoadLatestPushes,
+                                        shape = RoundedCornerShape(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        if (articleState.isRefreshing || articleState.isSyncingLiveBbs) {
+                                            CircularProgressIndicator(color = NuPttPopCyan, strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("同步最新推文中…", color = NuPttPopCyan, fontSize = 14.sp)
+                                        } else {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, tint = NuPttTextPrimary, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("載入最新推文", color = NuPttTextPrimary, fontSize = 14.sp)
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            coroutineScope.launch { listState.animateScrollToItem(0) }
+                                        },
+                                        shape = RoundedCornerShape(6.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowUpward,
+                                            contentDescription = "回到文章開頭",
+                                            tint = NuPttTextPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
                             }
+                        }
+                    }
+
+                    if (articleState.unseenNewPushCount > 0) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 16.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(NuPttTopBlue)
+                                .border(1.dp, NuPttPopCyan.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
+                                .clickable {
+                                    onClearUnseenNewPushes()
+                                    coroutineScope.launch { scrollToNewestPushBottom() }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowDownward,
+                                contentDescription = null,
+                                tint = NuPttPopCyan,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "有 ${articleState.unseenNewPushCount} 則新推文",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
                     }
                 }

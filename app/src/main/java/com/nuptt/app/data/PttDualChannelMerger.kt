@@ -658,30 +658,102 @@ object PttDualChannelMerger {
         return merged to addedOverPureWeb
     }
 
+    fun pushSignature(p: PushComment): String =
+        "${p.tag}|${p.userId.lowercase(Locale.ROOT)}|${p.content.trim()}|${p.dateTimeText.trim()}"
+
+    private fun pushContentSignature(p: PushComment): String =
+        "${p.tag}|${p.userId.lowercase(Locale.ROOT)}|${p.content.trim()}"
+
+    fun extractTailAnchorSigs(pushes: List<PushComment>, count: Int = 2): List<String> {
+        return pushes
+            .filterNot { it.isGapMarker }
+            .takeLast(count)
+            .map(::pushSignature)
+    }
+
+    /**
+     * Checks whether the current 24x80 `pmore` viewport contains the known anchor push
+     * sequence (full content + user + time) so `tailOnly` PgUp scanning can stop immediately
+     * once it overlaps existing pushes.
+     */
+    fun screenContainsAnchorSequence(screenText: String, anchorSigs: List<String>): Boolean {
+        if (anchorSigs.isEmpty()) return false
+        val parsed = ArrayList<String>(24)
+        for (rawLine in screenText.lines()) {
+            val match = BBS_PUSH_LINE_REGEX.matchEntire(rawLine.trimEnd()) ?: continue
+            val tag = match.groupValues[1]
+            val userId = match.groupValues[2].lowercase(Locale.ROOT)
+            val content = match.groupValues[3].trim()
+            val dateTime = match.groupValues[5].trim()
+            parsed.add("$tag|$userId|$content|$dateTime")
+        }
+        if (parsed.isEmpty()) return false
+        if (anchorSigs.size == 1) {
+            return parsed.contains(anchorSigs[0])
+        }
+        val anchorLast = anchorSigs.last()
+        val anchorPrev = anchorSigs[anchorSigs.size - 2]
+        for (i in 1 until parsed.size) {
+            if (parsed[i] == anchorLast && parsed[i - 1] == anchorPrev) {
+                return true
+            }
+        }
+        return false
+    }
+
     fun mergePushLists(
         webPushes: List<PushComment>,
         bbsPushes: List<PushComment>,
         bbsIsCompleteAllPushes: Boolean
     ): Pair<List<PushComment>, Int> {
-        if (bbsPushes.isEmpty()) return webPushes to 0
+        val cleanBbs = bbsPushes.filterNot { it.isGapMarker }
+        if (cleanBbs.isEmpty()) return webPushes to 0
         if (webPushes.isEmpty()) {
-            val reindexed = bbsPushes.mapIndexed { idx, p -> p.copy(floor = idx + 1) }
+            val reindexed = cleanBbs.mapIndexed { idx, p -> p.copy(floor = idx + 1) }
             return reindexed to reindexed.size
         }
 
-        fun sig(p: PushComment): String =
-            "${p.tag}|${p.userId.lowercase(Locale.ROOT)}|${p.content.trim().take(18)}"
+        val realWeb = webPushes.filterNot { it.isGapMarker }
+        if (realWeb.isEmpty()) {
+            val reindexed = cleanBbs.mapIndexed { idx, p -> p.copy(floor = idx + 1) }
+            return reindexed to reindexed.size
+        }
 
-        // 1. Anchor on the last 1..2 pushes of webPushes inside bbsPushes
-        val lastWeb = webPushes.last()
-        val secondLastWeb = webPushes.getOrNull(webPushes.size - 2)
-        val lastSig = sig(lastWeb)
-        val secondLastSig = secondLastWeb?.let(::sig)
+        val lastWeb = realWeb.last()
+        val secondLastWeb = realWeb.getOrNull(realWeb.size - 2)
+        val lastSig = pushSignature(lastWeb)
+        val secondLastSig = secondLastWeb?.let(::pushSignature)
 
+        // 1. Anchor on the last 2 consecutive pushes (strong full content + timestamp)
         var anchorIdxInBbs = -1
-        for (i in bbsPushes.indices.reversed()) {
-            if (sig(bbsPushes[i]) == lastSig) {
-                if (secondLastSig == null || i == 0 || sig(bbsPushes[i - 1]) == secondLastSig) {
+        for (i in cleanBbs.indices.reversed()) {
+            if (pushSignature(cleanBbs[i]) == lastSig) {
+                if (secondLastSig == null || i == 0 || pushSignature(cleanBbs[i - 1]) == secondLastSig) {
+                    anchorIdxInBbs = i
+                    break
+                }
+            }
+        }
+
+        // Single-push strong fallback only if we had at least 2 pushes and the 2-push check missed
+        if (anchorIdxInBbs < 0 && secondLastSig != null) {
+            for (i in cleanBbs.indices.reversed()) {
+                if (pushSignature(cleanBbs[i]) == lastSig) {
+                    anchorIdxInBbs = i
+                    break
+                }
+            }
+        }
+
+        // 1b. Consecutive 2-push content-only fallback (handles Web-vs-BBS minute rounding/timestamp skew
+        //     without colliding on single repeated short pushes like "推"/"笑死")
+        if (anchorIdxInBbs < 0 && secondLastWeb != null) {
+            val lastContentSig = pushContentSignature(lastWeb)
+            val prevContentSig = pushContentSignature(secondLastWeb)
+            for (i in cleanBbs.lastIndex downTo 1) {
+                if (pushContentSignature(cleanBbs[i]) == lastContentSig &&
+                    pushContentSignature(cleanBbs[i - 1]) == prevContentSig
+                ) {
                     anchorIdxInBbs = i
                     break
                 }
@@ -689,46 +761,59 @@ object PttDualChannelMerger {
         }
 
         if (anchorIdxInBbs >= 0) {
-            if (anchorIdxInBbs >= bbsPushes.lastIndex) {
+            if (anchorIdxInBbs >= cleanBbs.lastIndex) {
                 return webPushes to 0
             }
-            val appended = bbsPushes.subList(anchorIdxInBbs + 1, bbsPushes.size)
+            val baseFloor = realWeb.size
+            val appended = cleanBbs.subList(anchorIdxInBbs + 1, cleanBbs.size)
                 .mapIndexed { offset, p ->
-                    p.copy(floor = webPushes.size + offset + 1)
+                    p.copy(floor = baseFloor + offset + 1)
                 }
             return (webPushes + appended) to appended.size
         }
 
         // 2. If bbsIsCompleteAllPushes is true and BBS simply has more total pushes than Web
-        if (bbsIsCompleteAllPushes && bbsPushes.size > webPushes.size) {
-            val appended = bbsPushes.drop(webPushes.size)
+        if (bbsIsCompleteAllPushes && cleanBbs.size > realWeb.size) {
+            val baseFloor = realWeb.size
+            val appended = cleanBbs.drop(realWeb.size)
                 .mapIndexed { offset, p ->
-                    p.copy(floor = webPushes.size + offset + 1)
+                    p.copy(floor = baseFloor + offset + 1)
                 }
             return (webPushes + appended) to appended.size
         }
 
-        // 3. Fast-moving Live thread fallback:
-        // When a thread receives more new pushes than the BBS tail window (no overlap with webPushes.last()),
-        // scan backwards from the end of bbsPushes to find the contiguous tail of brand-new pushes
-        // (stopping at any push already present in webPushes, e.g. from headPages) and append them.
-        fun fullSig(p: PushComment): String =
-            "${p.tag}|${p.userId.lowercase(Locale.ROOT)}|${p.content.trim().take(18)}|${p.dateTimeText.trim()}"
-
-        val existingFullSigs = webPushes.mapTo(HashSet(webPushes.size * 2)) { fullSig(it) }
+        // 3. Fast-moving Live thread where the burst exceeded the tail window (no overlap with existing tail).
+        // Insert an explicit gap marker so unloaded middle pushes are never silently masked with fake contiguous floors!
+        val existingFullSigs = realWeb.mapTo(HashSet(realWeb.size * 2)) { pushSignature(it) }
         var lastSeenIdx = -1
-        for (i in bbsPushes.indices.reversed()) {
-            if (fullSig(bbsPushes[i]) in existingFullSigs) {
+        for (i in cleanBbs.indices.reversed()) {
+            if (pushSignature(cleanBbs[i]) in existingFullSigs) {
                 lastSeenIdx = i
                 break
             }
         }
-        if (lastSeenIdx < bbsPushes.lastIndex) {
-            val appended = bbsPushes.subList(lastSeenIdx + 1, bbsPushes.size)
-                .mapIndexed { offset, p ->
-                    p.copy(floor = webPushes.size + offset + 1)
-                }
-            return (webPushes + appended) to appended.size
+        if (lastSeenIdx < cleanBbs.lastIndex) {
+            val newSlice = cleanBbs.subList(lastSeenIdx + 1, cleanBbs.size)
+            val gapMarker = if (lastSeenIdx < 0) {
+                listOf(
+                    PushComment(
+                        floor = 0,
+                        tag = "…",
+                        userId = "",
+                        content = "中間略過未載入推文",
+                        dateTimeText = "",
+                        isGapMarker = true
+                    )
+                )
+            } else {
+                emptyList()
+            }
+            val appended = newSlice.mapIndexed { offset, p ->
+                // Leave floor numbers as 0 after a gap marker so we never fabricate misleading contiguous numbers
+                val floorNum = if (gapMarker.isEmpty()) realWeb.size + offset + 1 else 0
+                p.copy(floor = floorNum)
+            }
+            return (webPushes + gapMarker + appended) to appended.size
         }
 
         return webPushes to 0
