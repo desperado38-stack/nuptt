@@ -12,9 +12,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -181,6 +188,7 @@ class MainActivity : ComponentActivity() {
                             onImportProfile = {
                                 importProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
+                            onCheckForUpdate = vm::checkForAppUpdate,
                             onRequestCoverEnrichment = vm::requestCoverEnrichment,
                             getCustomHotTabListState = { tabKey ->
                                 vm.scrollStore.customHotListState(com.nuptt.app.ui.NavigationScrollStore.HOME_HOT_FEED_KEY, tabKey)
@@ -561,6 +569,63 @@ class MainActivity : ComponentActivity() {
                         },
                         dismissButton = {
                             TextButton(onClick = vm::cancelImportProfileBackup) {
+                                Text("取消", color = NuPttTextSecondary)
+                            }
+                        }
+                    )
+                }
+
+                state.availableUpdate?.let { release ->
+                    AlertDialog(
+                        onDismissRequest = vm::dismissUpdateDialog,
+                        containerColor = NuPttElevatedBg,
+                        title = {
+                            Text(
+                                text = "發現新版本",
+                                color = NuPttTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        text = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = release.tagName,
+                                    color = NuPttTextSecondary,
+                                    fontSize = 14.sp
+                                )
+                                if (state.isDownloadingUpdate) {
+                                    Spacer(Modifier.height(12.dp))
+                                    LinearProgressIndicator(
+                                        progress = { (state.updateDownloadProgress / 100f).coerceIn(0f, 1f) },
+                                        color = NuPttPopCyan,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = "下載中 ${state.updateDownloadProgress}%",
+                                        color = NuPttTextSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = vm::startDownloadAndInstallUpdate,
+                                enabled = !state.isDownloadingUpdate
+                            ) {
+                                Text(
+                                    text = if (state.isDownloadingUpdate) "下載中…" else "立即更新",
+                                    color = NuPttPopCyan,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(
+                                onClick = vm::dismissUpdateDialog,
+                                enabled = !state.isDownloadingUpdate
+                            ) {
                                 Text("取消", color = NuPttTextSecondary)
                             }
                         }

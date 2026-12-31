@@ -1,5 +1,6 @@
 package com.nuptt.app.ui
 
+import com.nuptt.app.data.AppReleaseInfo
 import com.nuptt.app.data.NuPttProfileBackup
 import com.nuptt.app.model.ArticleDetail
 import com.nuptt.app.model.ArticleSummary
@@ -214,5 +215,9 @@ data class NuPttUiState(
     val showReplySheetFor: ArticleDetail? = null,
     val isSubmittingInteraction: Boolean = false,
     val pendingImportBackup: NuPttProfileBackup? = null,
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: AppReleaseInfo? = null,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Int = 0,
     val toastMessage: String? = null
 )

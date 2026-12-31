@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
+import com.nuptt.app.BuildConfig
 import com.nuptt.app.NuPttApplication
+import com.nuptt.app.data.AppUpdateManager
 import com.nuptt.app.data.ImageGallerySaver
 import com.nuptt.app.data.LocalStore
 import com.nuptt.app.data.ProfileBackupManager
@@ -2639,6 +2641,107 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (restoredBoards != prevBoards) {
             refreshCustomHotCombined(forceNetwork = false, silent = false)
+        }
+    }
+
+    // ---- In-App Update (manual check against GitHub Releases v* tags) ----
+
+    fun checkForAppUpdate() {
+        if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
+        _uiState.update { it.copy(isCheckingUpdate = true) }
+        viewModelScope.launch {
+            val res = AppUpdateManager.fetchLatestUpdate(
+                httpClient = app.sharedHttpClient,
+                currentVersion = BuildConfig.VERSION_NAME
+            )
+            res.fold(
+                onSuccess = { release ->
+                    if (release != null) {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                availableUpdate = release,
+                                isDownloadingUpdate = false,
+                                updateDownloadProgress = 0
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isCheckingUpdate = false,
+                                toastMessage = "目前已是最新版本（v${BuildConfig.VERSION_NAME}）"
+                            )
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            toastMessage = err.localizedMessage ?: "檢查更新失敗，請稍後再試"
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_uiState.value.isDownloadingUpdate) return
+        _uiState.update {
+            it.copy(
+                availableUpdate = null,
+                isDownloadingUpdate = false,
+                updateDownloadProgress = 0
+            )
+        }
+    }
+
+    fun startDownloadAndInstallUpdate() {
+        val release = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+        _uiState.update { it.copy(isDownloadingUpdate = true, updateDownloadProgress = 0) }
+        viewModelScope.launch {
+            val res = AppUpdateManager.downloadApk(
+                context = app,
+                httpClient = app.sharedHttpClient,
+                release = release,
+                onProgress = { pct ->
+                    _uiState.update { it.copy(updateDownloadProgress = pct) }
+                }
+            )
+            res.fold(
+                onSuccess = { apkFile ->
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            availableUpdate = null,
+                            updateDownloadProgress = 0
+                        )
+                    }
+                    runCatching {
+                        val started = AppUpdateManager.installApk(app, apkFile)
+                        if (!started) {
+                            _uiState.update {
+                                it.copy(toastMessage = "請允許安裝不明應用程式後，再點一次「檢查更新」")
+                            }
+                        }
+                    }.onFailure { err ->
+                        _uiState.update {
+                            it.copy(toastMessage = "啟動安裝失敗：${err.localizedMessage ?: "未知錯誤"}")
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        it.copy(
+                            isDownloadingUpdate = false,
+                            updateDownloadProgress = 0,
+                            toastMessage = err.localizedMessage ?: "下載更新檔失敗"
+                        )
+                    }
+                }
+            )
         }
     }
 

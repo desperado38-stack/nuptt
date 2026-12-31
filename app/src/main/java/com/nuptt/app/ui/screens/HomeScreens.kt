@@ -65,6 +65,8 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SystemUpdate
+import com.nuptt.app.BuildConfig
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.TrackChanges
 import androidx.compose.material3.Button
@@ -156,6 +158,7 @@ fun HomeRootScreen(
     onClearCache: () -> Unit,
     onExportProfile: () -> Unit = {},
     onImportProfile: () -> Unit = {},
+    onCheckForUpdate: () -> Unit = {},
     onPullRefreshLanding: () -> Unit,
     onRequestCoverEnrichment: (List<String>) -> Unit = {},
     getCustomHotTabListState: (String) -> LazyListState = { LazyListState() },
@@ -441,7 +444,9 @@ fun HomeRootScreen(
                 onClearHistory = onClearHistory,
                 onClearCache = onClearCache,
                 onExportProfile = onExportProfile,
-                onImportProfile = onImportProfile
+                onImportProfile = onImportProfile,
+                isCheckingUpdate = state.isCheckingUpdate,
+                onCheckForUpdate = onCheckForUpdate
             )
         }
     }
@@ -1249,7 +1254,9 @@ private fun MoreTabContent(
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
     onExportProfile: () -> Unit = {},
-    onImportProfile: () -> Unit = {}
+    onImportProfile: () -> Unit = {},
+    isCheckingUpdate: Boolean = false,
+    onCheckForUpdate: () -> Unit = {}
 ) {
     val activeConnectionMode = if (loggedInUser == null) PttConnectionMode.WEB_ONLY else connectionMode
 
@@ -1525,7 +1532,13 @@ private fun MoreTabContent(
             MoreMenuRow(Icons.Default.FileDownload, "匯入個人設定檔", "從 .json 備份檔還原設定並覆蓋目前資料", onImportProfile)
             MoreMenuRow(Icons.Default.DeleteSweep, "清除歷史紀錄", "目前已記錄 $historyCount 篇瀏覽文章", onClearHistory)
             MoreMenuRow(Icons.Default.CleaningServices, "清除圖片與網頁快取", "釋放本機高畫質縮圖快取空間", onClearCache)
-            MoreMenuRow(Icons.Default.Info, "關於 NuPTT v2.4.16", "零廣告・無背景排程・發文編輯刪文與私訊・三段熱門演算法・Web/混合/純PTT三段連線", {})
+            MoreMenuRow(
+                Icons.Default.SystemUpdate,
+                if (isCheckingUpdate) "檢查更新中…" else "檢查更新",
+                "目前版本 v${BuildConfig.VERSION_NAME}",
+                onCheckForUpdate
+            )
+            MoreMenuRow(Icons.Default.Info, "關於 NuPTT v${BuildConfig.VERSION_NAME}", "零廣告・無背景排程・發文編輯刪文與私訊・三段熱門演算法・Web/混合/純PTT三段連線", {})
         }
     }
 }
