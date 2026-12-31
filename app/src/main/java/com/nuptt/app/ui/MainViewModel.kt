@@ -1308,11 +1308,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     .firstOrNull { it.layerId == layerId } as? ScreenLayer.Article)
                                     ?.state?.detail?.pushes?.size ?: previousPushCount
                                 val diff = latestCount - previousPushCount
-                                _uiState.update {
-                                    it.copy(
-                                        toastMessage = if (diff > 0) "📡 PTT 主機已更新（新增 $diff 則推文）" else "📡 PTT 主機確認推文已是最新"
-                                    )
+                                val msg = when {
+                                    diff > 0 -> "📡 PTT 主機已更新（新增 $diff 則推文）"
+                                    !liveBbs.isCompleteAllPushes -> "目前已載入 $latestCount 則（還有較早推文未載入，可點此補齊）"
+                                    else -> "📡 PTT 主機確認推文已是最新"
                                 }
+                                _uiState.update { it.copy(toastMessage = msg) }
                             }
                         } else {
                             updateArticleLayer(layerId) {

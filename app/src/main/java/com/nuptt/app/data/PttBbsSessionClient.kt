@@ -1124,15 +1124,26 @@ class PttBbsSessionClient(
 
             try {
                 if (!isComplete) {
-                    val maxSequentialPages = if (fullBbsOnly) 24 else 6
+                    val maxSequentialPages = when {
+                        tailOnly && fullBbsOnly -> 80
+                        fullBbsOnly -> 40
+                        else -> 6
+                    }
                     if (firstStatus.totalPages <= maxSequentialPages) {
+                        var missedFrames = 0
                         for (step in 0 until maxSequentialPages) {
                             if (isCancelled()) break
                             val seqNext = session.updateSequence()
                             session.send("\u001B[6~")
-                            session.waitForScreenSettled(afterSequence = seqNext, quietMs = 90L, maxWaitMs = 680L)
+                            session.waitForScreenSettled(afterSequence = seqNext, quietMs = 95L, maxWaitMs = 750L)
                             val st = captureCurrentViewport()
-                            if (st == null || st.percent >= 100) {
+                            if (st == null) {
+                                missedFrames++
+                                if (missedFrames >= 2) break
+                                continue
+                            }
+                            missedFrames = 0
+                            if (st.percent >= 100 && !st.isFallbackPct) {
                                 isComplete = true
                                 break
                             }
@@ -1140,13 +1151,21 @@ class PttBbsSessionClient(
                     } else {
                         if (!tailOnly && (!hasWebBodyProvider() || fullBbsOnly)) {
                             val headPages = if (fullBbsOnly) 12 else 3
+                            var missedFrames = 0
                             for (step in 0 until headPages) {
                                 if (isCancelled()) break
                                 val seqNext = session.updateSequence()
                                 session.send("\u001B[6~")
-                                session.waitForScreenSettled(afterSequence = seqNext, quietMs = 90L, maxWaitMs = 680L)
+                                session.waitForScreenSettled(afterSequence = seqNext, quietMs = 95L, maxWaitMs = 720L)
                                 val st = captureCurrentViewport()
-                                if (st == null || st.percent >= 100) {
+                                if (st == null) {
+                                    // Never treat a transient null frame as complete — retry or proceed to End jump!
+                                    missedFrames++
+                                    if (missedFrames >= 2) break
+                                    continue
+                                }
+                                missedFrames = 0
+                                if (st.percent >= 100 && !st.isFallbackPct) {
                                     isComplete = true
                                     break
                                 }
@@ -1155,21 +1174,36 @@ class PttBbsSessionClient(
                         if (!isComplete) {
                             val seqEnd = session.updateSequence()
                             session.send("\u001B[4~")
-                            session.waitForScreenSettled(afterSequence = seqEnd, quietMs = 110L, maxWaitMs = 1200L)
-                            captureCurrentViewport()
+                            session.waitForScreenSettled(afterSequence = seqEnd, quietMs = 140L, maxWaitMs = 1600L)
+                            val endStatus = captureCurrentViewport()
+                            if (endStatus == null) {
+                                // One gentle retry if the End frame arrived late on a 1000+ push Live thread
+                                val seqEndRetry = session.updateSequence()
+                                session.send("\u001B[4~")
+                                session.waitForScreenSettled(afterSequence = seqEndRetry, quietMs = 150L, maxWaitMs = 1400L)
+                                captureCurrentViewport()
+                            }
 
                             val tailPages = when {
-                                tailOnly -> 16
-                                fullBbsOnly -> 8
+                                tailOnly && fullBbsOnly -> 28
+                                tailOnly -> 18
+                                fullBbsOnly -> 12
                                 else -> 4
                             }
+                            var missedTailFrames = 0
                             for (upStep in 0 until tailPages) {
                                 if (isCancelled()) break
                                 val seqUp = session.updateSequence()
                                 session.send("\u001B[5~")
-                                session.waitForScreenSettled(afterSequence = seqUp, quietMs = 90L, maxWaitMs = 680L)
+                                session.waitForScreenSettled(afterSequence = seqUp, quietMs = 95L, maxWaitMs = 720L)
                                 val st = captureCurrentViewport()
-                                if (st != null && st.startLine <= 1) {
+                                if (st == null) {
+                                    missedTailFrames++
+                                    if (missedTailFrames >= 2) break
+                                    continue
+                                }
+                                missedTailFrames = 0
+                                if (!st.isFallbackPct && st.startLine <= 1) {
                                     isComplete = true
                                     break
                                 }

@@ -23,7 +23,11 @@ object PttDualChannelMerger {
     )
 
     private val READER_STATUS_REGEX = Regex(
-        """瀏覽\s*第\s*(\d+)/(\d+)\s*頁\s*\(\s*(\d+)%\).*?第\s*(\d+)~(\d+)\s*行"""
+        """瀏覽\s*第\s*([\d,]+)\s*/\s*([\d,]+)\s*頁\s*\(\s*(\d+)%\).*?第\s*([\d,]+)\s*[~～\-]\s*([\d,]+)\s*行"""
+    )
+
+    private val READER_LINE_RANGE_REGEX = Regex(
+        """第\s*([\d,]+)\s*[~～\-]\s*([\d,]+)\s*行"""
     )
 
     private val READER_SIMPLE_PCT_REGEX = Regex("""\(\s*(\d+)%\)""")
@@ -53,7 +57,8 @@ object PttDualChannelMerger {
         val totalPages: Int,
         val percent: Int,
         val startLine: Int,
-        val endLine: Int
+        val endLine: Int,
+        val isFallbackPct: Boolean = false
     )
 
     data class BbsArticleResult(
@@ -131,21 +136,37 @@ object PttDualChannelMerger {
     fun parseReaderStatus(bottomLine: String): ReaderStatus? {
         READER_STATUS_REGEX.find(bottomLine)?.let { m ->
             return ReaderStatus(
-                currentPage = m.groupValues[1].toIntOrNull() ?: 1,
-                totalPages = m.groupValues[2].toIntOrNull() ?: 1,
+                currentPage = m.groupValues[1].replace(",", "").toIntOrNull() ?: 1,
+                totalPages = m.groupValues[2].replace(",", "").toIntOrNull() ?: 1,
                 percent = m.groupValues[3].toIntOrNull() ?: 100,
-                startLine = m.groupValues[4].toIntOrNull() ?: 1,
-                endLine = m.groupValues[5].toIntOrNull() ?: 23
+                startLine = m.groupValues[4].replace(",", "").toIntOrNull() ?: 1,
+                endLine = m.groupValues[5].replace(",", "").toIntOrNull() ?: 23,
+                isFallbackPct = false
             )
         }
-        READER_SIMPLE_PCT_REGEX.find(bottomLine)?.let { m ->
+        val pctMatch = READER_SIMPLE_PCT_REGEX.find(bottomLine)
+        READER_LINE_RANGE_REGEX.find(bottomLine)?.let { rangeMatch ->
+            val start = rangeMatch.groupValues[1].replace(",", "").toIntOrNull() ?: 1
+            val end = rangeMatch.groupValues[2].replace(",", "").toIntOrNull() ?: (start + 22)
+            val pct = pctMatch?.groupValues?.get(1)?.toIntOrNull() ?: 100
+            return ReaderStatus(
+                currentPage = ((start - 1) / 22) + 1,
+                totalPages = maxOf(1, ((end - 1) / 22) + 1),
+                percent = pct,
+                startLine = start,
+                endLine = end,
+                isFallbackPct = false
+            )
+        }
+        pctMatch?.let { m ->
             val pct = m.groupValues[1].toIntOrNull() ?: 100
             return ReaderStatus(
                 currentPage = 1,
                 totalPages = if (pct >= 100) 1 else 2,
                 percent = pct,
                 startLine = 1,
-                endLine = 23
+                endLine = 23,
+                isFallbackPct = true
             )
         }
         return null
@@ -174,7 +195,22 @@ object PttDualChannelMerger {
         val maxViewportRows = (rows.size - 1).coerceAtLeast(0)
         if (maxViewportRows == 0) return status
 
-        val sepRowIdx = if (status.startLine <= 3) {
+        // Percentage-only fallback has no reliable line numbers: append after existing lines
+        // instead of overwriting captured head rows (keys 1..23).
+        if (status.isFallbackPct && lineMap.isNotEmpty()) {
+            val lastNonBlankRow = (0 until maxViewportRows).lastOrNull { rows[it].isNotBlank() } ?: return status
+            val existingSet = lineMap.values.toHashSet()
+            var nextKey = (lineMap.keys.maxOrNull() ?: 0) + 1
+            for (r in 0..lastNonBlankRow) {
+                val line = rows[r]
+                if (line.isNotBlank() && !existingSet.contains(line)) {
+                    lineMap[nextKey++] = line
+                }
+            }
+            return status
+        }
+
+        val sepRowIdx = if (status.startLine <= 3 && !status.isFallbackPct) {
             (0 until minOf(5, maxViewportRows)).firstOrNull { r ->
                 val trimmed = rows[r].trim()
                 trimmed.length >= 20 && trimmed.all { it == '─' || it == '-' }
