@@ -42,6 +42,16 @@ class PttDualChannelMergerLongArticleTest {
         assertEquals(1410, status.startLine)
         assertEquals(1432, status.endLine)
         assertFalse(status.isFallbackPct)
+
+        // Exact pmore.c line 2419 output when allpages == -1 on huge Live threads:
+        val pmoreNoTotal = PttDualChannelMerger.parseReaderStatus(
+            "  瀏覽 第 1 頁 (  1%)  目前顯示: 第 01~23 行"
+        )
+        assertNotNull(pmoreNoTotal)
+        assertEquals(1, pmoreNoTotal!!.currentPage)
+        assertEquals(1, pmoreNoTotal.percent)
+        assertTrue("Expected estimated totalPages > 40, got ${pmoreNoTotal.totalPages}", pmoreNoTotal.totalPages > 40)
+        assertFalse(pmoreNoTotal.isFallbackPct)
     }
 
     @Test

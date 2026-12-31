@@ -149,9 +149,17 @@ object PttDualChannelMerger {
             val start = rangeMatch.groupValues[1].replace(",", "").toIntOrNull() ?: 1
             val end = rangeMatch.groupValues[2].replace(",", "").toIntOrNull() ?: (start + 22)
             val pct = pctMatch?.groupValues?.get(1)?.toIntOrNull() ?: 100
+            val curPage = ((start - 1) / 22) + 1
+            // pmore.c omits `/allpages` when the file is huge (`瀏覽 第 1 頁 (  1%) 目前顯示: 第 01~23 行`).
+            // Estimate totalPages from percent so `curPage = 1, pct = 1` never looks like a 1-page post!
+            val estTotalPages = if (pct >= 100) {
+                curPage
+            } else {
+                maxOf(curPage + 1, (curPage * 100) / pct.coerceAtLeast(1))
+            }
             return ReaderStatus(
-                currentPage = ((start - 1) / 22) + 1,
-                totalPages = maxOf(1, ((end - 1) / 22) + 1),
+                currentPage = curPage,
+                totalPages = estTotalPages,
                 percent = pct,
                 startLine = start,
                 endLine = end,

@@ -1120,7 +1120,7 @@ class PttBbsSessionClient(
                 return@withPersistentReader null
             }
 
-            var isComplete = firstStatus.percent >= 100 || firstStatus.totalPages <= 1
+            var isComplete = firstStatus.percent >= 100
 
             try {
                 if (!isComplete) {
@@ -1176,11 +1176,11 @@ class PttBbsSessionClient(
                             session.send("\u001B[4~")
                             session.waitForScreenSettled(afterSequence = seqEnd, quietMs = 140L, maxWaitMs = 1600L)
                             val endStatus = captureCurrentViewport()
-                            if (endStatus == null) {
-                                // One gentle retry if the End frame arrived late on a 1000+ push Live thread
+                            if (endStatus == null || endStatus.percent < 100) {
+                                // Fallback to ASCII 'G' (pmore_cmd_end in mbbsd/pmore.c) if ESC[4~ did not reach 100%
                                 val seqEndRetry = session.updateSequence()
-                                session.send("\u001B[4~")
-                                session.waitForScreenSettled(afterSequence = seqEndRetry, quietMs = 150L, maxWaitMs = 1400L)
+                                session.send("G")
+                                session.waitForScreenSettled(afterSequence = seqEndRetry, quietMs = 150L, maxWaitMs = 1500L)
                                 captureCurrentViewport()
                             }
 

@@ -12,8 +12,8 @@ android {
         applicationId = "com.nuptt.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "2.4.18"
+        versionCode = 35
+        versionName = "2.4.19"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
