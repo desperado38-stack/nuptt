@@ -31,10 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -661,7 +661,7 @@ fun EditCustomHotBoardsScreen(
             }
             Text("編輯自選熱門看板", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = { onSave(selectedBoards.joinToString("\n")) }) {
-                Icon(Icons.Default.Check, contentDescription = "儲存", tint = Color.White)
+                Icon(Icons.Default.Save, contentDescription = "儲存", tint = Color.White)
             }
         }
 
