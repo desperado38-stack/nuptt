@@ -664,6 +664,29 @@ object PttDualChannelMerger {
             return (webPushes + appended) to appended.size
         }
 
+        // 3. Fast-moving Live thread fallback:
+        // When a thread receives more new pushes than the BBS tail window (no overlap with webPushes.last()),
+        // scan backwards from the end of bbsPushes to find the contiguous tail of brand-new pushes
+        // (stopping at any push already present in webPushes, e.g. from headPages) and append them.
+        fun fullSig(p: PushComment): String =
+            "${p.tag}|${p.userId.lowercase(Locale.ROOT)}|${p.content.trim().take(18)}|${p.dateTimeText.trim()}"
+
+        val existingFullSigs = webPushes.mapTo(HashSet(webPushes.size * 2)) { fullSig(it) }
+        var lastSeenIdx = -1
+        for (i in bbsPushes.indices.reversed()) {
+            if (fullSig(bbsPushes[i]) in existingFullSigs) {
+                lastSeenIdx = i
+                break
+            }
+        }
+        if (lastSeenIdx < bbsPushes.lastIndex) {
+            val appended = bbsPushes.subList(lastSeenIdx + 1, bbsPushes.size)
+                .mapIndexed { offset, p ->
+                    p.copy(floor = webPushes.size + offset + 1)
+                }
+            return (webPushes + appended) to appended.size
+        }
+
         return webPushes to 0
     }
 }

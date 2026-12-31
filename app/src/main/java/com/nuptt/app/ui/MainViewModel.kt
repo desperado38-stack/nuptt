@@ -1265,6 +1265,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (activeMode == PttConnectionMode.PTT_ONLY) {
             val (userId, password) = creds!!
             val aid = resolvedAid!!
+            val hasExistingDetail = (_uiState.value.layerStack
+                .firstOrNull { it.layerId == layerId } as? ScreenLayer.Article)
+                ?.state?.detail != null
             updateArticleLayer(layerId) { it.copy(isSyncingLiveBbs = true) }
             viewModelScope.launch {
                 val res = bbsClient.fetchLiveArticleSupplement(
@@ -1275,6 +1278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     url = article.url,
                     isCancelled = { !isLayerActive(layerId) },
                     fullBbsOnly = true,
+                    tailOnly = hasExistingDetail,
                     hasWebBodyProvider = { false }
                 )
                 res.fold(

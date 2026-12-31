@@ -1077,6 +1077,7 @@ class PttBbsSessionClient(
         url: String,
         isCancelled: () -> Boolean = { false },
         fullBbsOnly: Boolean = false,
+        tailOnly: Boolean = false,
         hasWebBodyProvider: () -> Boolean
     ): Result<PttDualChannelMerger.BbsArticleResult?> {
         if (!aid.startsWith("#")) {
@@ -1137,7 +1138,7 @@ class PttBbsSessionClient(
                             }
                         }
                     } else {
-                        if (!hasWebBodyProvider() || fullBbsOnly) {
+                        if (!tailOnly && (!hasWebBodyProvider() || fullBbsOnly)) {
                             val headPages = if (fullBbsOnly) 12 else 3
                             for (step in 0 until headPages) {
                                 if (isCancelled()) break
@@ -1154,10 +1155,14 @@ class PttBbsSessionClient(
                         if (!isComplete) {
                             val seqEnd = session.updateSequence()
                             session.send("\u001B[4~")
-                            session.waitForScreenSettled(afterSequence = seqEnd, quietMs = 110L, maxWaitMs = 800L)
+                            session.waitForScreenSettled(afterSequence = seqEnd, quietMs = 110L, maxWaitMs = 1200L)
                             captureCurrentViewport()
 
-                            val tailPages = if (fullBbsOnly) 8 else 4
+                            val tailPages = when {
+                                tailOnly -> 16
+                                fullBbsOnly -> 8
+                                else -> 4
+                            }
                             for (upStep in 0 until tailPages) {
                                 if (isCancelled()) break
                                 val seqUp = session.updateSequence()
