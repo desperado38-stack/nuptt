@@ -69,6 +69,7 @@ class NuPttApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        com.nuptt.app.data.IndirectImageLinkResolver.init(this)
         val pttDispatcher = Dispatcher().apply {
             maxRequests = 64
             maxRequestsPerHost = 24

@@ -239,15 +239,19 @@ fun PushCommentDialog(
             uploadError = null
             uploadStatus = "正在上傳圖片並產生短網址..."
             scope.launch {
-                val result = ImageUploadService.uploadImage(context, uri)
+                val result = ImageUploadService.uploadImageWithMeta(context, uri)
                 isUploadingImage = false
-                result.onSuccess { shortUrl ->
+                result.onSuccess { uploaded ->
                     commentText = ImageUploadService.appendUploadedImageUrl(
                         currentText = commentText,
-                        imageUrl = shortUrl,
+                        imageUrl = uploaded.url,
                         singleLineMode = true
                     ).take(200)
-                    uploadStatus = "已插入圖片短網址"
+                    uploadStatus = if (uploaded.isTemporaryBackup) {
+                        "已插入圖片短網址（備援臨時圖床，72 小時後失效）"
+                    } else {
+                        "已插入圖片短網址"
+                    }
                 }.onFailure { err ->
                     uploadStatus = null
                     uploadError = err.message ?: "圖片上傳失敗，請稍後再試"
@@ -395,15 +399,19 @@ fun ReplyArticleDialog(
             uploadError = null
             uploadStatus = "正在上傳圖片並產生短網址..."
             scope.launch {
-                val result = ImageUploadService.uploadImage(context, uri)
+                val result = ImageUploadService.uploadImageWithMeta(context, uri)
                 isUploadingImage = false
-                result.onSuccess { shortUrl ->
+                result.onSuccess { uploaded ->
                     replyBody = ImageUploadService.appendUploadedImageUrl(
                         currentText = replyBody,
-                        imageUrl = shortUrl,
+                        imageUrl = uploaded.url,
                         singleLineMode = false
                     )
-                    uploadStatus = "已插入圖片短網址"
+                    uploadStatus = if (uploaded.isTemporaryBackup) {
+                        "已插入圖片短網址（備援臨時圖床，72 小時後失效）"
+                    } else {
+                        "已插入圖片短網址"
+                    }
                 }.onFailure { err ->
                     uploadStatus = null
                     uploadError = err.message ?: "圖片上傳失敗，請稍後再試"

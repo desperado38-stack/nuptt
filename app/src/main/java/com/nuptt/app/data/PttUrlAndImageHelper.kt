@@ -12,19 +12,39 @@ object PttUrlAndImageHelper {
     private val ARTICLE_ID_REGEX = Regex("""([MG]\.(\d+)\.A\.([0-9A-Fa-f]{3}))""")
     private val URL_REGEX = Regex("""https?://[^\s<>"']+""")
     private val IMGUR_DIRECT_REGEX = Regex(
-        """^https?://i\.imgur\.com/([a-zA-Z0-9]{5,8})\.(jpg|jpeg|png|webp)$""",
+        """^https?://i\.imgur\.com/([a-zA-Z0-9]{5,8})\.(jpg|jpeg|png|webp|gif)$""",
         RegexOption.IGNORE_CASE
     )
     private val IMGUR_PAGE_REGEX = Regex(
-        """^https?://(?:m\.)?imgur\.com/(?:(?!(?:a|gallery)/)([a-zA-Z0-9]{5,8}))$""",
+        """^https?://(?:m\.)?imgur\.com/(?:(?!(?:a|gallery)/)([a-zA-Z0-9]{5,8}))(?:\.(jpg|jpeg|png|webp|gif|gifv))?(?:\?.*)?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val IMGUR_GIFV_REGEX = Regex(
+        """^https?://(?:i\.|m\.)?imgur\.com/([a-zA-Z0-9]{5,8})\.gifv(?:\?.*)?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val IMGUR_ALBUM_REGEX = Regex(
+        """^https?://(?:m\.)?imgur\.com/(?:a|gallery)/([a-zA-Z0-9_-]{5,16})/?(?:\?.*)?$""",
         RegexOption.IGNORE_CASE
     )
     private val MEEE_PAGE_REGEX = Regex(
-        """^https?://meee\.com\.tw/([a-zA-Z0-9]{5,10})/?$""",
+        """^https?://meee\.com\.tw/([a-zA-Z0-9]{5,10})(?:\.(jpg|jpeg|png|webp|gif))?/?(?:\?.*)?$""",
         RegexOption.IGNORE_CASE
     )
     private val MEEE_DIRECT_REGEX = Regex(
-        """^https?://i\.meee\.com\.tw/([a-zA-Z0-9]{5,10})\.(jpg|jpeg|png|webp)$""",
+        """^https?://i\.meee\.com\.tw/([a-zA-Z0-9]{5,10})\.(jpg|jpeg|png|webp|gif)$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val GOOGLE_PHOTOS_CDN_REGEX = Regex(
+        """^https?://lh[3-6]\.googleusercontent\.com/[^\s<>"']+$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val INDIRECT_IMAGE_PAGE_REGEX = Regex(
+        """^https?://(?:www\.)?(?:ppt\.cc/[A-Za-z0-9@._-]+|lurl\.cc/[A-Za-z0-9_-]+|myppt\.cc/[A-Za-z0-9_-]+|duk\.tw/[A-Za-z0-9_-]+|ibb\.co/[A-Za-z0-9_-]+|postimg\.cc/[A-Za-z0-9_-]+)(?:/[^\s?#]*)?(?:\?.*)?$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val SHORTENER_URL_REGEX = Regex(
+        """^https?://(?:www\.)?(?:pse\.is|reurl\.cc|tinyurl\.com|bit\.ly)/[A-Za-z0-9_-]+/?(?:\?.*)?$""",
         RegexOption.IGNORE_CASE
     )
     private val IMAGE_EXT_REGEX = Regex("""\.(jpg|jpeg|png|webp|gif)(\?.*)?$""", RegexOption.IGNORE_CASE)
@@ -229,11 +249,25 @@ object PttUrlAndImageHelper {
             trimmed
         }
 
+        IMGUR_GIFV_REGEX.matchEntire(httpsUrl)?.let { m ->
+            return "https://i.imgur.com/${m.groupValues[1]}.gif"
+        }
         IMGUR_PAGE_REGEX.matchEntire(httpsUrl)?.let { m ->
-            return "https://i.imgur.com/${m.groupValues[1]}.jpg"
+            val ext = m.groupValues[2].lowercase(Locale.ROOT).let {
+                when {
+                    it == "gifv" -> "gif"
+                    it.isNotEmpty() -> it
+                    else -> "jpg"
+                }
+            }
+            return "https://i.imgur.com/${m.groupValues[1]}.$ext"
         }
         MEEE_PAGE_REGEX.matchEntire(httpsUrl)?.let { m ->
-            return "https://i.meee.com.tw/${m.groupValues[1]}.jpg"
+            val ext = m.groupValues[2].lowercase(Locale.ROOT).ifEmpty { "jpg" }
+            return "https://i.meee.com.tw/${m.groupValues[1]}.$ext"
+        }
+        if (GOOGLE_PHOTOS_CDN_REGEX.matches(httpsUrl)) {
+            return httpsUrl
         }
 
         if (IMAGE_EXT_REGEX.containsMatchIn(httpsUrl)) {
@@ -243,6 +277,47 @@ object PttUrlAndImageHelper {
             return httpsUrl
         }
         return null
+    }
+
+    fun isImgurAlbumUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        return IMGUR_ALBUM_REGEX.matches(trimmed)
+    }
+
+    fun isIndirectImagePageUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (isImgurAlbumUrl(trimmed)) return true
+        return INDIRECT_IMAGE_PAGE_REGEX.matches(trimmed)
+    }
+
+    fun isShortenerUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        return SHORTENER_URL_REGEX.matches(trimmed)
+    }
+
+    /**
+     * Returns true when [rawUrl] is not directly renderable as an image yet,
+     * but is in our whitelist of indirect image-host pages or link shorteners
+     * worth resolving lazily when scrolled into view.
+     */
+    fun isResolvableIndirectUrl(rawUrl: String): Boolean {
+        val trimmed = rawUrl.trim()
+        if (normalizeImageUrl(trimmed) != null) return false
+        return isIndirectImagePageUrl(trimmed) || isShortenerUrl(trimmed)
+    }
+
+    private val ASCII_URL_SCAN_REGEX = Regex("""https?://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")
+
+    fun extractResolvableIndirectUrls(text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        val seen = LinkedHashSet<String>()
+        for (match in ASCII_URL_SCAN_REGEX.findAll(text)) {
+            val cleaned = match.value.trimEnd('.', ',', ';', ')', ']', '>', '!', '?')
+            if (isResolvableIndirectUrl(cleaned)) {
+                seen.add(cleaned)
+            }
+        }
+        return seen.toList()
     }
 
     fun isGifUrl(url: String): Boolean = GIF_URL_REGEX.containsMatchIn(url.trim())

@@ -24,9 +24,15 @@ import java.util.concurrent.TimeUnit
 object ImageUploadService {
 
     private const val CATBOX_API_URL = "https://catbox.moe/user/api.php"
+    private const val LITTERBOX_API_URL = "https://litterbox.catbox.moe/resources/internals/api.php"
     private const val MAX_IMAGE_DIMENSION = 2048
     private const val MAX_GIF_BYTES = 20 * 1024 * 1024
     private const val JPEG_QUALITY = 85
+
+    data class UploadResult(
+        val url: String,
+        val isTemporaryBackup: Boolean = false
+    )
 
     private val uploadClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -36,12 +42,28 @@ object ImageUploadService {
             .build()
     }
 
-    suspend fun uploadImage(context: Context, uri: Uri): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val payload = prepareImagePayload(context, uri)
-            uploadToCatbox(payload.bytes, payload.fileName, payload.mimeType)
+    suspend fun uploadImage(context: Context, uri: Uri): Result<String> =
+        uploadImageWithMeta(context, uri).map { it.url }
+
+    suspend fun uploadImageWithMeta(context: Context, uri: Uri): Result<UploadResult> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = prepareImagePayload(context, uri)
+                try {
+                    UploadResult(
+                        url = uploadToCatbox(payload.bytes, payload.fileName, payload.mimeType),
+                        isTemporaryBackup = false
+                    )
+                } catch (catboxErr: Exception) {
+                    val backupUrl = runCatching {
+                        uploadToLitterbox(payload.bytes, payload.fileName, payload.mimeType)
+                    }.getOrElse {
+                        throw catboxErr
+                    }
+                    UploadResult(url = backupUrl, isTemporaryBackup = true)
+                }
+            }
         }
-    }
 
     private data class PreparedImage(
         val bytes: ByteArray,
@@ -149,6 +171,34 @@ object ImageUploadService {
             }
             return parseUploadResponse(bodyText)
                 ?: throw IOException("圖床回傳格式異常：${bodyText.take(80)}")
+        }
+    }
+
+    private fun uploadToLitterbox(bytes: ByteArray, fileName: String, mimeType: String): String {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("reqtype", "fileupload")
+            .addFormDataPart("time", "72h")
+            .addFormDataPart(
+                "fileToUpload",
+                fileName,
+                bytes.toRequestBody(mimeType.toMediaType())
+            )
+            .build()
+
+        val request = Request.Builder()
+            .url(LITTERBOX_API_URL)
+            .header("User-Agent", "NuPTT-Android")
+            .post(multipart)
+            .build()
+
+        uploadClient.newCall(request).execute().use { resp ->
+            val bodyText = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                throw IOException("備援圖床上傳失敗（HTTP ${resp.code}）")
+            }
+            return parseUploadResponse(bodyText)
+                ?: throw IOException("備援圖床回傳格式異常：${bodyText.take(80)}")
         }
     }
 

@@ -90,7 +90,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuptt.app.data.AnsiBoardModeDetector
+import com.nuptt.app.data.IndirectImageLinkResolver
 import com.nuptt.app.data.PttUrlAndImageHelper
+import com.nuptt.app.data.ResolvedImageLink
 import com.nuptt.app.model.AnsiSpan
 import com.nuptt.app.model.ArticleBlock
 import com.nuptt.app.model.ArticleDetail
@@ -716,6 +718,13 @@ fun ArticleDetailScreen(
                                                 }
                                                 .padding(horizontal = 14.dp, vertical = 3.dp)
                                         )
+                                        if (PttUrlAndImageHelper.isResolvableIndirectUrl(block.url)) {
+                                            LazyIndirectImagePreview(
+                                                sourceUrl = block.url,
+                                                onOpenFullscreenImage = onOpenFullscreenImage,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
 
                                     is ArticleBlock.InlineImage -> {
@@ -1241,6 +1250,62 @@ private fun PushCommentRow(
                 originalUrl = imgUrl,
                 onOpenOriginal = onOpenFullscreenImage,
                 modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+
+        val indirectUrls = remember(push.content) {
+            PttUrlAndImageHelper.extractResolvableIndirectUrls(push.content)
+        }
+        indirectUrls.forEach { indirectUrl ->
+            LazyIndirectImagePreview(
+                sourceUrl = indirectUrl,
+                onOpenFullscreenImage = onOpenFullscreenImage,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LazyIndirectImagePreview(
+    sourceUrl: String,
+    onOpenFullscreenImage: (originalUrl: String, previewThumbnailUrl: String?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var resolved by remember(sourceUrl) {
+        mutableStateOf<ResolvedImageLink?>(IndirectImageLinkResolver.getCached(sourceUrl))
+    }
+
+    LaunchedEffect(sourceUrl) {
+        if (resolved == null) {
+            resolved = IndirectImageLinkResolver.resolve(sourceUrl)
+        }
+    }
+
+    val link = resolved ?: return
+    Column(modifier = modifier) {
+        InlineCompressedImage(
+            thumbnailUrl = PttUrlAndImageHelper.toThumbnailUrl(link.imageUrl),
+            originalUrl = link.imageUrl,
+            onOpenOriginal = onOpenFullscreenImage
+        )
+        if (link.isAlbum) {
+            Text(
+                text = "相簿（點開看全部）",
+                color = NuPttPopCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .border(0.8.dp, NuPttPopCyan.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .clickable {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl)))
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
             )
         }
     }
