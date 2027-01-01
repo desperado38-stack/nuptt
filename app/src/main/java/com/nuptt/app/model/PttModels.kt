@@ -169,6 +169,34 @@ enum class HotRankingMode(
 }
 
 /**
+ * UI font scale presets applied on top of Android system fontScale (clamped safely to 0.8x..1.5x).
+ * Independent from `articleFontSizeSp` so article body & push comments are never double-scaled.
+ */
+enum class UiFontScalePreset(
+    val label: String,
+    val multiplier: Float
+) {
+    SMALL("小", 0.9f),
+    NORMAL("標準", 1.0f),
+    LARGE("大", 1.15f),
+    EXTRA_LARGE("特大", 1.3f);
+
+    companion object {
+        const val MIN_EFFECTIVE_SCALE = 0.8f
+        const val MAX_EFFECTIVE_SCALE = 1.5f
+
+        fun fromNameOrDefault(raw: String?): UiFontScalePreset {
+            if (raw.isNullOrBlank()) return NORMAL
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: NORMAL
+        }
+
+        fun resolveEffectiveFontScale(systemFontScale: Float, preset: UiFontScalePreset): Float {
+            return (systemFontScale * preset.multiplier).coerceIn(MIN_EFFECTIVE_SCALE, MAX_EFFECTIVE_SCALE)
+        }
+    }
+}
+
+/**
  * Three selectable PTT connection / data source modes configurable under More settings:
  * - [WEB_ONLY]: pure Web (`www.ptt.cc`) browsing; keeps BBS WebSocket closed until push/reply/sync
  * - [DUAL_CHANNEL]: Web + live PTT BBS simultaneous hybrid (instant Web layout + zero-lag BBS pushes/posts)

@@ -111,6 +111,7 @@ import com.nuptt.app.model.ArticleSummary
 import com.nuptt.app.model.BoardItem
 import com.nuptt.app.model.HotRankingMode
 import com.nuptt.app.model.PttConnectionMode
+import com.nuptt.app.model.UiFontScalePreset
 import com.nuptt.app.ui.MainTab
 import com.nuptt.app.ui.NuPttUiState
 import com.nuptt.app.ui.components.CoverBannerImage
@@ -154,6 +155,7 @@ fun HomeRootScreen(
     onOpenTracked: () -> Unit,
     onOpenMailInbox: () -> Unit = {},
     onChangeFontSizeSp: (Int) -> Unit,
+    onSelectUiFontScalePreset: (UiFontScalePreset) -> Unit = {},
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
     onExportProfile: () -> Unit = {},
@@ -428,6 +430,7 @@ fun HomeRootScreen(
                 hotRankingMode = state.hotRankingMode,
                 cloudImageProxyEnabled = state.cloudImageProxyEnabled,
                 articleFontSizeSp = state.articleFontSizeSp,
+                uiFontScalePreset = state.uiFontScalePreset,
                 bookmarkCount = state.bookmarkedArticles.size,
                 trackedCount = state.trackedArticles.size,
                 historyCount = state.historyArticles.size,
@@ -441,6 +444,7 @@ fun HomeRootScreen(
                 onOpenMailInbox = onOpenMailInbox,
                 onOpenCoverSettings = onOpenCoverOptions,
                 onChangeFontSizeSp = onChangeFontSizeSp,
+                onSelectUiFontScalePreset = onSelectUiFontScalePreset,
                 onClearHistory = onClearHistory,
                 onClearCache = onClearCache,
                 onExportProfile = onExportProfile,
@@ -1238,6 +1242,7 @@ private fun MoreTabContent(
     hotRankingMode: HotRankingMode,
     cloudImageProxyEnabled: Boolean,
     articleFontSizeSp: Int,
+    uiFontScalePreset: UiFontScalePreset = UiFontScalePreset.NORMAL,
     bookmarkCount: Int,
     trackedCount: Int,
     historyCount: Int,
@@ -1251,6 +1256,7 @@ private fun MoreTabContent(
     onOpenMailInbox: () -> Unit,
     onOpenCoverSettings: () -> Unit,
     onChangeFontSizeSp: (Int) -> Unit,
+    onSelectUiFontScalePreset: (UiFontScalePreset) -> Unit = {},
     onClearHistory: () -> Unit,
     onClearCache: () -> Unit,
     onExportProfile: () -> Unit = {},
@@ -1494,6 +1500,67 @@ private fun MoreTabContent(
             }
 
             Spacer(Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NuPttCardBg)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.FormatSize, contentDescription = null, tint = NuPttTextPrimary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("介面字體大小", color = NuPttTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Text(
+                        "${uiFontScalePreset.label}（${uiFontScalePreset.multiplier}x）",
+                        color = NuPttPopCyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    UiFontScalePreset.entries.forEach { preset ->
+                        val selected = preset == uiFontScalePreset
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (selected) NuPttPopCyan.copy(alpha = 0.2f)
+                                    else NuPttElevatedBg
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) NuPttPopCyan else NuPttDivider,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onSelectUiFontScalePreset(preset) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = preset.label,
+                                color = if (selected) NuPttPopCyan else NuPttTextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
 
             Column(
                 modifier = Modifier

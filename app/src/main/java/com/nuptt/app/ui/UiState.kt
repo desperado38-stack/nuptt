@@ -10,6 +10,7 @@ import com.nuptt.app.model.PttConnectionMode
 import com.nuptt.app.model.PttMailDetail
 import com.nuptt.app.model.PttMailSummary
 import com.nuptt.app.model.SearchRecord
+import com.nuptt.app.model.UiFontScalePreset
 
 enum class MainTab {
     FAVORITES,
@@ -179,6 +180,7 @@ data class NuPttUiState(
 
     // Reading, Ranking & Cover Story settings
     val articleFontSizeSp: Int = 17,
+    val uiFontScalePreset: UiFontScalePreset = UiFontScalePreset.NORMAL,
     val customHotBoards: List<String> = emptyList(),
     val showCoverImages: Boolean = true,
     val showCoverSnippets: Boolean = true,

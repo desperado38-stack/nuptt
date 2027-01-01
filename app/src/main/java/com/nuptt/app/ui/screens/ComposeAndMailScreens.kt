@@ -103,6 +103,7 @@ import com.nuptt.app.ui.theme.NuPttReaderBlack
 import com.nuptt.app.ui.theme.NuPttTextPrimary
 import com.nuptt.app.ui.theme.NuPttTextSecondary
 import com.nuptt.app.ui.theme.NuPttTopBlue
+import com.nuptt.app.ui.theme.ProvideBaseFontScale
 
 private val FALLBACK_POST_CATEGORIES = listOf("閒聊", "問題", "心得", "討論", "情報", "請益", "新聞", "測試")
 
@@ -865,6 +866,7 @@ fun MailDetailScreen(
 
             else -> {
                 SelectionContainer(modifier = Modifier.weight(1f)) {
+                    ProvideBaseFontScale {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 28.dp)
@@ -981,6 +983,7 @@ fun MailDetailScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
 

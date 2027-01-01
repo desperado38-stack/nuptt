@@ -5,6 +5,7 @@ import com.nuptt.app.model.BoardSearchMode
 import com.nuptt.app.model.HotRankingMode
 import com.nuptt.app.model.PttConnectionMode
 import com.nuptt.app.model.SearchRecord
+import com.nuptt.app.model.UiFontScalePreset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -21,6 +22,7 @@ data class NuPttProfileBackup(
     val accountIds: List<String> = emptyList(),
     val activeAccountId: String? = null,
     val articleFontSizeSp: Int = 17,
+    val uiFontScalePreset: UiFontScalePreset = UiFontScalePreset.NORMAL,
     val customHotBoards: List<String> = emptyList(),
     val showCoverImages: Boolean = true,
     val showCoverSnippets: Boolean = true,
@@ -52,6 +54,7 @@ object ProfileBackupManager {
             put("accountIds", JSONArray().apply { cleanAccountIds.forEach { put(it) } })
             put("activeAccountId", cleanActive ?: "")
             put("articleFontSizeSp", backup.articleFontSizeSp.coerceIn(15, 22))
+            put("uiFontScalePreset", backup.uiFontScalePreset.name)
             put("customHotBoards", JSONArray().apply { cleanBoards.forEach { put(it) } })
             put("showCoverImages", backup.showCoverImages)
             put("showCoverSnippets", backup.showCoverSnippets)
@@ -86,6 +89,9 @@ object ProfileBackupManager {
             val activeAccountId = root.optString("activeAccountId", "").trim().takeIf { it.isNotEmpty() }
             val customBoards = sanitizeBoardNames(parseStringArray(root.optJSONArray("customHotBoards")))
             val fontSize = root.optInt("articleFontSizeSp", 17).coerceIn(15, 22)
+            val uiFontScalePreset = UiFontScalePreset.fromNameOrDefault(
+                root.optString("uiFontScalePreset", UiFontScalePreset.NORMAL.name)
+            )
             val connectionMode = runCatching {
                 PttConnectionMode.valueOf(root.optString("connectionMode", PttConnectionMode.DUAL_CHANNEL.name))
             }.getOrDefault(PttConnectionMode.DUAL_CHANNEL)
@@ -99,6 +105,7 @@ object ProfileBackupManager {
                 accountIds = accountIds,
                 activeAccountId = activeAccountId,
                 articleFontSizeSp = fontSize,
+                uiFontScalePreset = uiFontScalePreset,
                 customHotBoards = customBoards,
                 showCoverImages = root.optBoolean("showCoverImages", true),
                 showCoverSnippets = root.optBoolean("showCoverSnippets", true),

@@ -7,6 +7,7 @@ import com.nuptt.app.model.BoardSearchMode
 import com.nuptt.app.model.HotRankingMode
 import com.nuptt.app.model.PttConnectionMode
 import com.nuptt.app.model.SearchRecord
+import com.nuptt.app.model.UiFontScalePreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,6 +40,7 @@ class ProfileBackupManagerTest {
             accountIds = listOf("alice", "bob", "Alice"),
             activeAccountId = "alice",
             articleFontSizeSp = 20,
+            uiFontScalePreset = UiFontScalePreset.LARGE,
             customHotBoards = listOf("nba", "stock", "gossiping", "c_chat"),
             showCoverImages = false,
             showCoverSnippets = true,
@@ -62,6 +64,7 @@ class ProfileBackupManagerTest {
         assertEquals(listOf("alice", "bob"), parsed.accountIds)
         assertEquals("alice", parsed.activeAccountId)
         assertEquals(20, parsed.articleFontSizeSp)
+        assertEquals(UiFontScalePreset.LARGE, parsed.uiFontScalePreset)
         assertEquals(listOf("nba", "stock", "gossiping", "c_chat"), parsed.customHotBoards)
         assertEquals(false, parsed.showCoverImages)
         assertEquals(true, parsed.showCoverSnippets)
@@ -95,8 +98,17 @@ class ProfileBackupManagerTest {
         """.trimIndent()
         val parsed = ProfileBackupManager.parse(raw).getOrThrow()
         assertEquals(22, parsed.articleFontSizeSp)
+        assertEquals(UiFontScalePreset.NORMAL, parsed.uiFontScalePreset)
         assertEquals(PttConnectionMode.DUAL_CHANNEL, parsed.connectionMode)
         assertEquals(HotRankingMode.AGGRESSIVE, parsed.hotRankingMode)
         assertEquals(listOf("stock", "NBA"), parsed.customHotBoards)
+    }
+
+    @Test
+    fun resolveEffectiveFontScale_multipliesSystemScaleAndClampsSafely() {
+        assertEquals(1.0f, UiFontScalePreset.resolveEffectiveFontScale(1.0f, UiFontScalePreset.NORMAL), 0.001f)
+        assertEquals(1.15f, UiFontScalePreset.resolveEffectiveFontScale(1.0f, UiFontScalePreset.LARGE), 0.001f)
+        assertEquals(1.5f, UiFontScalePreset.resolveEffectiveFontScale(1.3f, UiFontScalePreset.EXTRA_LARGE), 0.001f)
+        assertEquals(0.8f, UiFontScalePreset.resolveEffectiveFontScale(0.8f, UiFontScalePreset.SMALL), 0.001f)
     }
 }

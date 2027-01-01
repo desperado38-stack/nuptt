@@ -3,8 +3,33 @@ package com.nuptt.app.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import java.util.Locale
+
+// Holds the Android system fontScale before NuPTT applies its user-selected UI font scale preset.
+val LocalBaseFontScale = staticCompositionLocalOf<Float?> { null }
+
+/**
+ * Restores the unscaled (system) fontScale for regions that manage their own explicit font sizing
+ * (e.g. article body / push comments controlled by `articleFontSizeSp`, or 80-column board mode).
+ */
+@Composable
+fun ProvideBaseFontScale(content: @Composable () -> Unit) {
+    val baseFontScale = LocalBaseFontScale.current
+    if (baseFontScale == null) {
+        content()
+    } else {
+        val current = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(density = current.density, fontScale = baseFontScale),
+            content = content
+        )
+    }
+}
 
 // NuPTT distinct dark palette: Midnight Charcoal + Warm Amber
 val NuPttTopBlue = Color(0xFF1E222B)

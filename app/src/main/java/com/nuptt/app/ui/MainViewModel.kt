@@ -25,6 +25,7 @@ import com.nuptt.app.model.PttConnectionMode
 import com.nuptt.app.model.PttMailSummary
 import com.nuptt.app.model.PushType
 import com.nuptt.app.model.SearchRecord
+import com.nuptt.app.model.UiFontScalePreset
 import com.nuptt.app.ui.components.prefetchCoverImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -139,6 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             customHotArticles = initialCachedFeed?.customHotArticles.orEmpty(),
             startupFetchedAtMillis = initialCachedFeed?.savedAtMillis ?: 0L,
             articleFontSizeSp = localStore.getArticleFontSizeSp(),
+            uiFontScalePreset = localStore.getUiFontScalePreset(),
             customHotBoards = localStore.getCustomHotBoards(),
             showCoverImages = localStore.getShowCoverImages(),
             showCoverSnippets = localStore.getShowCoverSnippets(),
@@ -260,6 +262,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val clamped = sizeSp.coerceIn(15, 22)
         localStore.setArticleFontSizeSp(clamped)
         _uiState.update { it.copy(articleFontSizeSp = clamped) }
+    }
+
+    fun setUiFontScalePreset(preset: UiFontScalePreset) {
+        if (_uiState.value.uiFontScalePreset == preset) return
+        localStore.setUiFontScalePreset(preset)
+        _uiState.update { it.copy(uiFontScalePreset = preset) }
     }
 
     fun setHotRankingMode(mode: HotRankingMode) {
@@ -2638,6 +2646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val restoredBoards = localStore.getCustomHotBoards()
         val restoredFontSp = localStore.getArticleFontSizeSp()
+        val restoredUiFontScale = localStore.getUiFontScalePreset()
         val restoredShowImages = localStore.getShowCoverImages()
         val restoredShowSnippets = localStore.getShowCoverSnippets()
         val restoredConnMode = localStore.getConnectionMode()
@@ -2652,6 +2661,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pendingImportBackup = null,
                 customHotBoards = restoredBoards,
                 articleFontSizeSp = restoredFontSp,
+                uiFontScalePreset = restoredUiFontScale,
                 showCoverImages = restoredShowImages,
                 showCoverSnippets = restoredShowSnippets,
                 connectionMode = restoredConnMode,
@@ -2660,7 +2670,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 bookmarkedArticles = restoredBookmarks,
                 trackedArticles = restoredTracked,
                 savedAccountUsernames = restoredAccountIds,
-                toastMessage = "已匯入設定檔（${restoredBoards.size} 個自選板、字體 ${restoredFontSp}sp）"
+                toastMessage = "已匯入設定檔（${restoredBoards.size} 個自選板、介面 ${restoredUiFontScale.label}、內文 ${restoredFontSp}sp）"
             )
         }
         if (restoredBoards != prevBoards) {

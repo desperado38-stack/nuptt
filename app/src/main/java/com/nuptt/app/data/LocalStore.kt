@@ -8,6 +8,7 @@ import com.nuptt.app.model.CachedStartupFeed
 import com.nuptt.app.model.HotRankingMode
 import com.nuptt.app.model.PttConnectionMode
 import com.nuptt.app.model.SearchRecord
+import com.nuptt.app.model.UiFontScalePreset
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -23,6 +24,7 @@ class LocalStore(context: Context) {
         private const val KEY_SHOW_COVER_IMAGES = "cover_show_images"
         private const val KEY_SHOW_COVER_SNIPPETS = "cover_show_snippets"
         private const val KEY_ARTICLE_FONT_SP = "article_font_size_sp"
+        private const val KEY_UI_FONT_SCALE_PRESET = "ui_font_scale_preset"
 
         private const val KEY_CACHED_HOT_BOARDS = "cached_startup_hot_boards"
         private const val KEY_CACHED_NU_HOT = "cached_startup_nu_hot"
@@ -94,6 +96,13 @@ class LocalStore(context: Context) {
 
     fun setArticleFontSizeSp(sizeSp: Int) {
         prefs.edit().putInt(KEY_ARTICLE_FONT_SP, sizeSp.coerceIn(15, 22)).apply()
+    }
+
+    fun getUiFontScalePreset(): UiFontScalePreset =
+        UiFontScalePreset.fromNameOrDefault(prefs.getString(KEY_UI_FONT_SCALE_PRESET, null))
+
+    fun setUiFontScalePreset(preset: UiFontScalePreset) {
+        prefs.edit().putString(KEY_UI_FONT_SCALE_PRESET, preset.name).apply()
     }
 
     // ---- PTT Internal Synced Favorites ----
@@ -374,6 +383,7 @@ class LocalStore(context: Context) {
             accountIds = getRememberedAccountIds(),
             activeAccountId = getRememberedActiveAccountId(),
             articleFontSizeSp = getArticleFontSizeSp(),
+            uiFontScalePreset = getUiFontScalePreset(),
             customHotBoards = getCustomHotBoards(),
             showCoverImages = getShowCoverImages(),
             showCoverSnippets = getShowCoverSnippets(),
@@ -415,6 +425,7 @@ class LocalStore(context: Context) {
         prefs.edit()
             .putString(KEY_CUSTOM_HOT_BOARDS, boardsArr.toString())
             .putInt(KEY_ARTICLE_FONT_SP, backup.articleFontSizeSp.coerceIn(15, 22))
+            .putString(KEY_UI_FONT_SCALE_PRESET, backup.uiFontScalePreset.name)
             .putBoolean(KEY_SHOW_COVER_IMAGES, backup.showCoverImages)
             .putBoolean(KEY_SHOW_COVER_SNIPPETS, backup.showCoverSnippets)
             .putString(KEY_CONNECTION_MODE, backup.connectionMode.name)

@@ -121,6 +121,7 @@ import com.nuptt.app.ui.theme.NuPttTextPrimary
 import com.nuptt.app.ui.theme.NuPttTextSecondary
 import com.nuptt.app.ui.theme.NuPttTopBlue
 import com.nuptt.app.ui.theme.NuPttTopBlueDark
+import com.nuptt.app.ui.theme.ProvideBaseFontScale
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
@@ -485,6 +486,7 @@ fun ArticleDetailScreen(
             }
 
             else -> {
+                ProvideBaseFontScale {
                 PullToRefreshBox(
                     isRefreshing = articleState.isRefreshing,
                     onRefresh = onPullRefresh,
@@ -1021,6 +1023,7 @@ fun ArticleDetailScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }

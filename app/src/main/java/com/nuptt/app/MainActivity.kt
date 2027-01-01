@@ -27,8 +27,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
+import com.nuptt.app.model.UiFontScalePreset
+import com.nuptt.app.ui.theme.LocalBaseFontScale
 import com.nuptt.app.ui.theme.NuPttElevatedBg
 import com.nuptt.app.ui.theme.NuPttPopCyan
 import com.nuptt.app.ui.theme.NuPttTextPrimary
@@ -149,8 +153,15 @@ class MainActivity : ComponentActivity() {
                     vm.getFilteredBoards(state.boardSearchQuery)
                 }
 
+                val baseDensity = LocalDensity.current
+                val effectiveFontScale = remember(baseDensity.fontScale, state.uiFontScalePreset) {
+                    UiFontScalePreset.resolveEffectiveFontScale(baseDensity.fontScale, state.uiFontScalePreset)
+                }
+
                 CompositionLocalProvider(
-                    LocalCloudImageProxyEnabled provides state.cloudImageProxyEnabled
+                    LocalCloudImageProxyEnabled provides state.cloudImageProxyEnabled,
+                    LocalBaseFontScale provides baseDensity.fontScale,
+                    LocalDensity provides Density(density = baseDensity.density, fontScale = effectiveFontScale)
                 ) {
                 // NuPTT Multi-Layer Stack: swipe right anywhere in the middle of the screen to pop!
                 SwipeBackStackContainer(
@@ -179,6 +190,7 @@ class MainActivity : ComponentActivity() {
                             onOpenTracked = { vm.setShowTrackedSheet(true) },
                             onOpenMailInbox = vm::requestOpenMailInbox,
                             onChangeFontSizeSp = vm::setArticleFontSizeSp,
+                            onSelectUiFontScalePreset = vm::setUiFontScalePreset,
                             onClearHistory = vm::clearHistory,
                             onClearCache = vm::clearImageAndWebCache,
                             onExportProfile = {
@@ -553,7 +565,8 @@ class MainActivity : ComponentActivity() {
                                 text = buildString {
                                     appendLine("匯入後將「直接覆蓋」目前裝置上的設定：")
                                     appendLine("• 帳號 ID：$accountText（不含密碼）")
-                                    appendLine("• 字體大小：${backup.articleFontSizeSp}sp")
+                                    appendLine("• 介面字體：${backup.uiFontScalePreset.label}（${backup.uiFontScalePreset.multiplier}x）")
+                                    appendLine("• 內文與推文字體：${backup.articleFontSizeSp}sp")
                                     appendLine("• 自選熱門板：${backup.customHotBoards.size} 個（含順序）")
                                     appendLine("• 收集冊：${backup.bookmarks.size} 篇")
                                     appendLine("• 推文追蹤：${backup.trackedArticles.size} 篇")
