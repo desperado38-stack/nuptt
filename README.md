@@ -1,5 +1,6 @@
 ![image](https://github.com/desperado38-stack/nuptt/blob/main/photo_2027-01-01_22-09-33.jpg)
 ![image](https://github.com/desperado38-stack/nuptt/blob/main/photo_2027-01-01_22-09-45.jpg)
+![image](https://github.com/desperado38-stack/nuptt/blob/main/photo_2027-01-01_22-13-47.jpg)
 # NuPTT — 無廣告・不斷線・原生 Android PTT 客戶端
 
 專為手機閱讀打造的 Android PTT 客戶端，採用 暗色系介面與「Web 快速讀文 ＋ `wss://ws.ptt.cc/bbs`雙通道」架構，解決「廣告干擾」與「長連線頻繁斷線」兩大痛點。
