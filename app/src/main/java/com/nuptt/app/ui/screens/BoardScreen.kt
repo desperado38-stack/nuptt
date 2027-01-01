@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,11 +27,13 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -39,13 +42,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import com.nuptt.app.data.PttUrlAndImageHelper
+import com.nuptt.app.ui.theme.NuPttElevatedBg
 import com.nuptt.app.ui.theme.NuPttHotRed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +67,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -171,7 +175,7 @@ fun BoardArticleListScreen(
                 Icon(Icons.Default.Edit, contentDescription = "發表文章", tint = Color.White)
             }
             IconButton(onClick = onOpenSearchDialog) {
-                Icon(Icons.Default.Search, contentDescription = "搜尋標題、作者或推文數", tint = Color.White)
+                Icon(Icons.Default.Search, contentDescription = "搜尋標題或作者", tint = Color.White)
             }
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
@@ -508,6 +512,7 @@ fun EditArticleTitleDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NuPttBoardSearchDialog(
     existingFilters: List<SearchRecord>,
@@ -517,125 +522,193 @@ private fun NuPttBoardSearchDialog(
     onSearch: (BoardSearchMode, String) -> Unit
 ) {
     var keyword by remember { mutableStateOf("") }
-    var defaultMode by remember { mutableStateOf(BoardSearchMode.TITLE) }
+    var selectedMode by remember { mutableStateOf(BoardSearchMode.TITLE) }
     val focusRequester = remember { FocusRequester() }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val visibleBoardRecents = remember(recentBoardSearches) {
+        recentBoardSearches.filter { it.mode != BoardSearchMode.PUSH_COUNT }.take(5)
+    }
+    val visibleGlobalRecents = remember(recentGlobalSearches) {
+        recentGlobalSearches.filter { it.mode != BoardSearchMode.PUSH_COUNT }.take(5)
+    }
 
     LaunchedEffect(Unit) {
-        delay(80)
+        delay(120)
         runCatching { focusRequester.requestFocus() }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = NuPttElevatedBg,
+        contentColor = NuPttTextPrimary,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFF2D3038))
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 18.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "關閉", tint = Color.White)
-                }
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text("搜尋", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                    if (existingFilters.isNotEmpty()) {
-                        Text(
-                            text = "在「${existingFilters.joinToString("＋") { it.displayChip }}」中再篩選一層",
-                            color = NuPttPushYellow,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            TextField(
-                value = keyword,
-                onValueChange = { keyword = it },
-                placeholder = {
-                    Text(
-                        text = when (defaultMode) {
-                            BoardSearchMode.TITLE -> "關鍵字"
-                            BoardSearchMode.AUTHOR -> "作者 ID"
-                            BoardSearchMode.PUSH_COUNT -> "推文數（例：20）"
-                            BoardSearchMode.THREAD -> "同標題關鍵字"
-                        },
-                        color = NuPttTextSecondary
-                    )
-                },
-                singleLine = true,
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
-                    focusedIndicatorColor = NuPttPopCyan,
-                    unfocusedIndicatorColor = NuPttTextSecondary,
-                    cursorColor = NuPttPopCyan
-                ),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = if (defaultMode == BoardSearchMode.PUSH_COUNT) KeyboardType.Number else KeyboardType.Text,
-                    imeAction = ImeAction.Search
-                ),
-                keyboardActions = KeyboardActions(onSearch = { if (keyword.isNotBlank()) onSearch(defaultMode, keyword) }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
+            Text(
+                text = "搜尋看板文章",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
             )
+            if (existingFilters.isNotEmpty()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = "在「${existingFilters.joinToString("＋") { it.displayChip }}」中再篩選一層",
+                    color = NuPttPushYellow,
+                    fontSize = 12.sp
+                )
+            }
 
             Spacer(Modifier.height(14.dp))
 
+            // 2-option segmented toggle: 標題 | 作者 (PUSH_COUNT removed)
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(NuPttCardBg)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Text("搜尋", color = NuPttTextSecondary, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    listOf(BoardSearchMode.TITLE, BoardSearchMode.AUTHOR, BoardSearchMode.PUSH_COUNT).forEach { mode ->
-                        val isSelectedDefault = defaultMode == mode
+                listOf(BoardSearchMode.TITLE, BoardSearchMode.AUTHOR).forEach { mode ->
+                    val isSelected = selectedMode == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (isSelected) NuPttPopCyan else Color.Transparent)
+                            .clickable { selectedMode = mode }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = mode.label,
-                            color = if (keyword.isNotBlank() || isSelectedDefault) Color.White else NuPttTextSecondary,
-                            fontSize = 15.sp,
-                            fontWeight = if (isSelectedDefault) FontWeight.Bold else FontWeight.Medium,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable {
-                                    defaultMode = mode
-                                    if (keyword.isNotBlank()) onSearch(mode, keyword)
-                                }
-                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                            color = if (isSelected) Color(0xFF1A1200) else NuPttTextSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                         )
                     }
                 }
             }
 
-            if (recentBoardSearches.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("最近看板搜尋", color = NuPttTextSecondary, fontSize = 13.sp)
-                    Spacer(Modifier.width(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(recentBoardSearches) { rec ->
-                            SearchHistoryChip(label = rec.displayChip, onClick = { onSearch(rec.mode, rec.keyword) })
+            Spacer(Modifier.height(12.dp))
+
+            // Rounded search box + explicit primary Search button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = keyword,
+                    onValueChange = { keyword = it },
+                    placeholder = {
+                        Text(
+                            text = when (selectedMode) {
+                                BoardSearchMode.AUTHOR -> "輸入作者 ID"
+                                else -> "輸入標題關鍵字"
+                            },
+                            color = NuPttTextSecondary,
+                            fontSize = 14.sp
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = null,
+                            tint = NuPttTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        if (keyword.isNotEmpty()) {
+                            IconButton(onClick = { keyword = "" }, modifier = Modifier.size(28.dp)) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "清除",
+                                    tint = NuPttTextSecondary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = NuPttCardBg,
+                        unfocusedContainerColor = NuPttCardBg,
+                        focusedBorderColor = NuPttPopCyan,
+                        unfocusedBorderColor = NuPttDivider,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = NuPttPopCyan
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            if (keyword.isNotBlank()) onSearch(selectedMode, keyword.trim())
+                        }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                )
+
+                Button(
+                    onClick = {
+                        if (keyword.isNotBlank()) onSearch(selectedMode, keyword.trim())
+                    },
+                    enabled = keyword.isNotBlank(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = NuPttPopCyan,
+                        contentColor = Color(0xFF1A1200),
+                        disabledContainerColor = NuPttDivider,
+                        disabledContentColor = NuPttTextSecondary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Text("搜尋", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (visibleBoardRecents.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "本板紀錄",
+                    color = NuPttTextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    visibleBoardRecents.forEach { rec ->
+                        SearchHistoryRow(record = rec, onClick = { onSearch(rec.mode, rec.keyword) })
                     }
                 }
             }
 
-            if (recentGlobalSearches.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("最近搜尋", color = NuPttTextSecondary, fontSize = 13.sp)
-                    Spacer(Modifier.width(10.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(recentGlobalSearches) { rec ->
-                            SearchHistoryChip(label = rec.displayChip, onClick = { onSearch(rec.mode, rec.keyword) })
-                        }
+            if (visibleGlobalRecents.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "全部紀錄",
+                    color = NuPttTextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    visibleGlobalRecents.forEach { rec ->
+                        SearchHistoryRow(record = rec, onClick = { onSearch(rec.mode, rec.keyword) })
                     }
                 }
             }
@@ -644,14 +717,40 @@ private fun NuPttBoardSearchDialog(
 }
 
 @Composable
-private fun SearchHistoryChip(label: String, onClick: () -> Unit) {
-    Box(
+private fun SearchHistoryRow(
+    record: SearchRecord,
+    onClick: () -> Unit
+) {
+    Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.72f), RoundedCornerShape(18.dp))
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 5.dp)
+            .padding(horizontal = 6.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(text = label, color = Color.White, fontSize = 13.sp)
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(5.dp))
+                .background(NuPttCardBg)
+                .border(0.8.dp, NuPttDivider, RoundedCornerShape(5.dp))
+                .padding(horizontal = 7.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = record.mode.label,
+                color = NuPttPopCyan,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        Text(
+            text = record.keyword,
+            color = NuPttTextPrimary,
+            fontSize = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
