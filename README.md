@@ -1,19 +1,19 @@
-![NuPTT Banner](photo_2027-01-01_22-19-36.jpg)
+![NuPTT Banner](docs/banner.jpg)
 
 # NuPTT — 無廣告・不斷線・原生 Android PTT 客戶端
 
 專為手機閱讀打造的原生 Android 批踢踢（PTT）客戶端，採用暗色系介面與「Web 快速讀文 ＋ `wss://ws.ptt.cc/bbs` 雙通道」架構，解決「廣告干擾」與「長連線頻繁斷線」兩大痛點。
 
-> **目前版本**：`v2.4.25` · 最低支援 Android 8.0 (API 26) · [⬇️ 下載最新正式版 APK](https://github.com/desperado38-stack/nuptt/releases/latest) · [查看所有版本](https://github.com/desperado38-stack/nuptt/releases)
+> **目前版本**：`v2.4.26` · 最低支援 Android 8.0 (API 26) · [⬇️ 下載最新正式版 APK](https://github.com/desperado38-stack/nuptt/releases/latest) · [查看所有版本](https://github.com/desperado38-stack/nuptt/releases)
 
 ---
 
 ## 介面預覽
 
 <p align="center">
-  <img src="photo_2027-01-01_22-09-33.jpg" width="30%" alt="NuPTT screenshot 1" />
-  <img src="photo_2027-01-01_22-09-45.jpg" width="30%" alt="NuPTT screenshot 2" />
-  <img src="photo_2027-01-01_22-13-47.jpg" width="30%" alt="NuPTT screenshot 3" />
+  <img src="docs/screenshot-1.jpg" width="30%" alt="NuPTT screenshot 1" />
+  <img src="docs/screenshot-2.jpg" width="30%" alt="NuPTT screenshot 2" />
+  <img src="docs/screenshot-3.jpg" width="30%" alt="NuPTT screenshot 3" />
 </p>
 
 ---
@@ -73,7 +73,7 @@
 
 ## GitHub Actions 自動建置與正式簽章
 
-本專案已包含 `.github/workflows/android.yml`，每次推送至 `main` 會自動執行單元測試並更新 `latest` Release；推送 `v*` tag 時會自動發佈對應版本的正式簽章 GitHub Release。
+本專案已包含 `.github/workflows/android.yml`，每次推送至 `main` 會自動執行單元測試並建置上傳 `NuPTT-release-apk` Artifact；推送 `v*` tag 時才會正式發佈並標示為最新正式版（`Latest`）GitHub Release。
 
 若要啟用正式簽章金鑰，請於本機產生 keystore 後，到 GitHub **Settings → Secrets and variables → Actions** 新增以下 4 個 Secrets：
 

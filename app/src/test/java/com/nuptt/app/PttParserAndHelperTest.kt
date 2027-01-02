@@ -1,6 +1,11 @@
 package com.nuptt.app
 
-import com.nuptt.app.data.PttBbsSessionClient
+import com.nuptt.app.data.bbs.BbsArticleService
+import com.nuptt.app.data.bbs.BbsAuthService
+import com.nuptt.app.data.bbs.BbsBoardService
+import com.nuptt.app.data.bbs.BbsMailService
+import com.nuptt.app.data.bbs.BbsPushAndReplyService
+import com.nuptt.app.data.bbs.BbsWsSession
 import com.nuptt.app.data.PttDualChannelMerger
 import com.nuptt.app.data.PttHtmlParser
 import com.nuptt.app.data.PttRepository
@@ -133,7 +138,7 @@ class PttParserAndHelperTest {
             pos = end
         }
 
-        val page = PttBbsSessionClient.parseFavoriteScreen(vt.renderScreen())
+        val page = BbsBoardService.parseFavoriteScreen(vt.renderScreen())
         assertEquals(16, page.boards.size)
         assertEquals(listOf(18), page.folderIndices)
         assertEquals(18, page.maxItemIndex)
@@ -534,28 +539,28 @@ class PttParserAndHelperTest {
     fun `PttBbsSessionClient matches official mbbsd comment() vkey choices and y_N confirmation`() {
         // 1) Standard board prompt: 1.值得推薦 2.給它噓聲 3.只加→註解 [1]?
         val standardPrompt = "您覺得這篇文章 1.值得推薦 2.給它噓聲 3.只加→註解 [1]? "
-        assertTrue(PttBbsSessionClient.isPushChoicePrompt(standardPrompt))
-        assertEquals("1", PttBbsSessionClient.resolvePushChoiceKey(standardPrompt, com.nuptt.app.model.PushType.PUSH))
-        assertEquals("2", PttBbsSessionClient.resolvePushChoiceKey(standardPrompt, com.nuptt.app.model.PushType.BOO))
-        assertEquals("3", PttBbsSessionClient.resolvePushChoiceKey(standardPrompt, com.nuptt.app.model.PushType.ARROW))
+        assertTrue(BbsPushAndReplyService.isPushChoicePrompt(standardPrompt))
+        assertEquals("1", BbsPushAndReplyService.resolvePushChoiceKey(standardPrompt, com.nuptt.app.model.PushType.PUSH))
+        assertEquals("2", BbsPushAndReplyService.resolvePushChoiceKey(standardPrompt, com.nuptt.app.model.PushType.BOO))
+        assertEquals("3", BbsPushAndReplyService.resolvePushChoiceKey(standardPrompt, com.nuptt.app.model.PushType.ARROW))
 
         // 2) BRD_NO_DOWNVOTE board in mbbsd/bbs.c skips i==1 (`continue`), printing `1.值得推薦 3.只加→註解 [1]? `
         val noBooPrompt = "您覺得這篇文章 1.值得推薦 3.只加→註解 [1]? "
-        assertEquals("1", PttBbsSessionClient.resolvePushChoiceKey(noBooPrompt, com.nuptt.app.model.PushType.PUSH))
-        assertEquals(null, PttBbsSessionClient.resolvePushChoiceKey(noBooPrompt, com.nuptt.app.model.PushType.BOO))
-        assertEquals("3", PttBbsSessionClient.resolvePushChoiceKey(noBooPrompt, com.nuptt.app.model.PushType.ARROW))
+        assertEquals("1", BbsPushAndReplyService.resolvePushChoiceKey(noBooPrompt, com.nuptt.app.model.PushType.PUSH))
+        assertEquals(null, BbsPushAndReplyService.resolvePushChoiceKey(noBooPrompt, com.nuptt.app.model.PushType.BOO))
+        assertEquals("3", BbsPushAndReplyService.resolvePushChoiceKey(noBooPrompt, com.nuptt.app.model.PushType.ARROW))
 
         // 3) Official mbbsd/bbs.c line 3320 confirmation prompt & modern PTT `文章列表` footer
         val officialConfirm = "推 testuser: 有圖給推                                        確定[y/N]:"
         val modernBoardFooter = " 文章列表  (^P)發表 (y)回應 (X)推文 (d)刪除 (→)閱讀 (b)進板  (←)離開 (h)說明"
         val legacyBoardFooter = " 文章選讀  (y)回應(X)推文(^X)轉錄 (=[]<>)相關主題"
-        assertTrue(PttBbsSessionClient.isPushConfirmPrompt(officialConfirm))
-        assertTrue(!PttBbsSessionClient.isPushConfirmPrompt(modernBoardFooter))
-        assertTrue(PttBbsSessionClient.isBoardArticleListFooter(modernBoardFooter))
-        assertTrue(PttBbsSessionClient.isBoardArticleListFooter(legacyBoardFooter))
+        assertTrue(BbsPushAndReplyService.isPushConfirmPrompt(officialConfirm))
+        assertTrue(!BbsPushAndReplyService.isPushConfirmPrompt(modernBoardFooter))
+        assertTrue(BbsBoardService.isBoardArticleListFooter(modernBoardFooter))
+        assertTrue(BbsBoardService.isBoardArticleListFooter(legacyBoardFooter))
 
         // 4) Broken pipe IOException translates into clear user-facing Traditional Chinese
-        val translated = PttBbsSessionClient.formatBbsException(java.net.SocketException("Broken pipe"))
+        val translated = BbsWsSession.formatBbsException(java.net.SocketException("Broken pipe"))
         assertTrue(translated.message!!.contains("PTT 即時連線已中斷"))
 
         // 5) Monotonic AID lookup selection skips all BBS rows <= maxMatchedNum (0 wasted Q popups!)
@@ -582,7 +587,7 @@ class PttParserAndHelperTest {
             )
         )
         // Row #101 is older than #102 (`maxMatchedNum = 102`), so ONLY #103 needs `Q`!
-        val toQuery = PttBbsSessionClient.selectUnmatchedBbsRowsForAidLookup(rawRows, knownWeb)
+        val toQuery = BbsBoardService.selectUnmatchedBbsRowsForAidLookup(rawRows, knownWeb)
         assertEquals(1, toQuery.size)
         assertEquals(103, toQuery[0].articleNumber)
     }
@@ -661,11 +666,11 @@ class PttParserAndHelperTest {
 
     @Test
     fun `BBS pagination cursor round-trips cleanly for pure PTT connection mode`() {
-        val cursor = PttBbsSessionClient.buildBbsPaginationCursor("Gossiping", 783420)
+        val cursor = BbsBoardService.buildBbsPaginationCursor("Gossiping", 783420)
         assertEquals("bbs://Gossiping/before/783420", cursor)
-        assertEquals("Gossiping" to 783420, PttBbsSessionClient.parseBbsPaginationCursor(cursor))
-        assertEquals(null, PttBbsSessionClient.parseBbsPaginationCursor("https://www.ptt.cc/bbs/Gossiping/index39000.html"))
-        assertEquals(null, PttBbsSessionClient.parseBbsPaginationCursor(null))
+        assertEquals("Gossiping" to 783420, BbsBoardService.parseBbsPaginationCursor(cursor))
+        assertEquals(null, BbsBoardService.parseBbsPaginationCursor("https://www.ptt.cc/bbs/Gossiping/index39000.html"))
+        assertEquals(null, BbsBoardService.parseBbsPaginationCursor(null))
     }
 
     @Test
@@ -745,7 +750,7 @@ class PttParserAndHelperTest {
             appendLine("看板種類：1.問卦 2.新聞 3.爆卦 4.協尋 5.3C討論 6.    7.閒聊 8.其他")
             append("選擇文章類別 (1~8, 空白自訂): ")
         }
-        val categories = PttBbsSessionClient.parsePostCategoriesFromScreen(gossipPostScreen)
+        val categories = BbsArticleService.parsePostCategoriesFromScreen(gossipPostScreen)
         assertEquals(7, categories.size) // slot 6 is empty and skipped
         assertEquals(1, categories[0].index)
         assertEquals("問卦", categories[0].label)
@@ -753,10 +758,10 @@ class PttParserAndHelperTest {
         assertEquals("3C討論", categories[4].label)
         assertEquals(7, categories[5].index)
         assertEquals("閒聊", categories[5].label)
-        assertEquals(null, PttBbsSessionClient.extractPostRestrictionError(gossipPostScreen))
+        assertEquals(null, BbsArticleService.extractPostRestrictionError(gossipPostScreen))
 
         val bucketScreen = "◆ 抱歉，您已被水桶中，尚無法發文！ 請按任意鍵繼續"
-        val err = PttBbsSessionClient.extractPostRestrictionError(bucketScreen)
+        val err = BbsArticleService.extractPostRestrictionError(bucketScreen)
         assertNotNull(err)
         assertTrue(err!!.contains("水桶"))
 
@@ -772,10 +777,10 @@ class PttParserAndHelperTest {
             appendLine("")
             append("種類：1.測試 2.  QA 3.討論 4.心得 5.閒聊 6.請益 7.情報 8.公告 (1-8或不選)")
         }
-        assertTrue(PttBbsSessionClient.isPostCategoryOrTitlePrompt(realPttbbsTestScreen))
-        assertTrue(PttBbsSessionClient.hasCategorySelectionPrompt(realPttbbsTestScreen))
-        assertEquals(null, PttBbsSessionClient.extractPostRestrictionError(realPttbbsTestScreen))
-        val realCategories = PttBbsSessionClient.parsePostCategoriesFromScreen(realPttbbsTestScreen)
+        assertTrue(BbsArticleService.isPostCategoryOrTitlePrompt(realPttbbsTestScreen))
+        assertTrue(BbsArticleService.hasCategorySelectionPrompt(realPttbbsTestScreen))
+        assertEquals(null, BbsArticleService.extractPostRestrictionError(realPttbbsTestScreen))
+        val realCategories = BbsArticleService.parsePostCategoriesFromScreen(realPttbbsTestScreen)
         assertEquals(8, realCategories.size)
         assertEquals("測試", realCategories[0].label)
         assertEquals("QA", realCategories[1].label)
@@ -789,19 +794,19 @@ class PttParserAndHelperTest {
             appendLine("└─────────────────────────────────┘")
             append("請按任意鍵繼續")
         }
-        assertEquals(null, PttBbsSessionClient.extractPostRestrictionError(pureBoxedPostNote))
-        assertTrue(!PttBbsSessionClient.isPostCategoryOrTitlePrompt(pureBoxedPostNote))
-        assertTrue(!PttBbsSessionClient.hasCategorySelectionPrompt(pureBoxedPostNote))
-        assertTrue(!PttBbsSessionClient.hasTitleInputPrompt(pureBoxedPostNote))
-        assertTrue(!PttBbsSessionClient.isEditorScreen(pureBoxedPostNote))
+        assertEquals(null, BbsArticleService.extractPostRestrictionError(pureBoxedPostNote))
+        assertTrue(!BbsArticleService.isPostCategoryOrTitlePrompt(pureBoxedPostNote))
+        assertTrue(!BbsArticleService.hasCategorySelectionPrompt(pureBoxedPostNote))
+        assertTrue(!BbsArticleService.hasTitleInputPrompt(pureBoxedPostNote))
+        assertTrue(!BbsArticleService.isEditorScreen(pureBoxedPostNote))
 
         // Multi-page post_note pager mentioning 標題： must NOT trigger title prompt
         val pagedPostNote = buildString {
             appendLine("發文注意事項：標題：請務必包含分類")
             append(" 瀏覽 第 1/2 頁 (50%)  目前顯示: 第 01~22 行  (←)離開")
         }
-        assertTrue(!PttBbsSessionClient.isPostCategoryOrTitlePrompt(pagedPostNote))
-        assertTrue(!PttBbsSessionClient.hasTitleInputPrompt(pagedPostNote))
+        assertTrue(!BbsArticleService.isPostCategoryOrTitlePrompt(pagedPostNote))
+        assertTrue(!BbsArticleService.hasTitleInputPrompt(pagedPostNote))
 
         // Once PTT advances to 標題： prompt below 種類：, hasTitleInputPrompt=true and hasCategorySelectionPrompt=false
         val titlePromptAfterCategory = buildString {
@@ -809,9 +814,9 @@ class PttParserAndHelperTest {
             appendLine("種類：1.測試 2.  QA 3.討論 (1-8或不選)")
             append("標題：[測試] ")
         }
-        assertTrue(PttBbsSessionClient.isPostCategoryOrTitlePrompt(titlePromptAfterCategory))
-        assertTrue(PttBbsSessionClient.hasTitleInputPrompt(titlePromptAfterCategory))
-        assertTrue(!PttBbsSessionClient.hasCategorySelectionPrompt(titlePromptAfterCategory))
+        assertTrue(BbsArticleService.isPostCategoryOrTitlePrompt(titlePromptAfterCategory))
+        assertTrue(BbsArticleService.hasTitleInputPrompt(titlePromptAfterCategory))
+        assertTrue(!BbsArticleService.hasCategorySelectionPrompt(titlePromptAfterCategory))
 
         // Post template selector prompt detection (both numbered menu and y/N style)
         val templateMenu = buildString {
@@ -820,22 +825,22 @@ class PttParserAndHelperTest {
             appendLine("1. 測試範本")
             append("請輸入範本編號 (0-1): ")
         }
-        assertTrue(PttBbsSessionClient.isPostTemplatePrompt(templateMenu))
-        assertTrue(!PttBbsSessionClient.isEditorScreen(templateMenu))
+        assertTrue(BbsArticleService.isPostTemplatePrompt(templateMenu))
+        assertTrue(!BbsArticleService.isEditorScreen(templateMenu))
 
         val templateYesNo = "請問要套用範本嗎？[y/N]: "
-        assertTrue(PttBbsSessionClient.isPostTemplatePrompt(templateYesNo))
+        assertTrue(BbsArticleService.isPostTemplatePrompt(templateYesNo))
 
         // Real vedit screen
         val veditScreen = buildString {
             repeat(23) { appendLine("") }
             append(" 編輯文章  (^Z)說明 (^X)離開  [插入] [雙字元] 行:1,1")
         }
-        assertTrue(PttBbsSessionClient.isEditorScreen(veditScreen))
-        assertTrue(!PttBbsSessionClient.isPostTemplatePrompt(veditScreen))
+        assertTrue(BbsArticleService.isEditorScreen(veditScreen))
+        assertTrue(!BbsArticleService.isPostTemplatePrompt(veditScreen))
 
         // Diagnostic screen tail summary skips box borders
-        val tail = PttBbsSessionClient.summarizeScreenTail(pureBoxedPostNote)
+        val tail = BbsArticleService.summarizeScreenTail(pureBoxedPostNote)
         assertTrue(tail.contains("請按任意鍵繼續"))
     }
 
@@ -853,8 +858,8 @@ class PttParserAndHelperTest {
             append(" 郵件選單  (r/y)回信 (d)刪除 (m)標記 (→)閱讀信件 (←)離開")
         }
 
-        assertTrue(PttBbsSessionClient.isMailInboxFooter(inboxScreen.lines().last()))
-        val (mails, used, max) = PttBbsSessionClient.parseMailInboxScreen(inboxScreen)
+        assertTrue(BbsMailService.isMailInboxFooter(inboxScreen.lines().last()))
+        val (mails, used, max) = BbsMailService.parseMailInboxScreen(inboxScreen)
         assertEquals(45, used)
         assertEquals(200, max)
         assertEquals(4, mails.size)
@@ -924,9 +929,9 @@ class PttParserAndHelperTest {
         veditScreen.add(" 編輯文章  (^Z)說明 (^X)離開  [插入] [雙字元] 行:1,1")
 
         val fullScreen = veditScreen.joinToString("\n")
-        assertEquals(4, PttBbsSessionClient.countVeditHeaderLines(fullScreen))
+        assertEquals(4, BbsArticleService.countVeditHeaderLines(fullScreen))
         // Rows 4, 5, 6 are body lines; row 7 is `--` -> MUST delete exactly 3 lines and stop!
-        assertEquals(3, PttBbsSessionClient.planNextVeditBodyDeleteCount(fullScreen, cursorRow = 4))
+        assertEquals(3, BbsArticleService.planNextVeditBodyDeleteCount(fullScreen, cursorRow = 4))
 
         // After deleting 3 body lines, row 4 is `--` -> MUST return 0 so footer & pushes are untouched!
         val afterDeleteRows = veditScreen.toMutableList().apply {
@@ -934,10 +939,10 @@ class PttParserAndHelperTest {
             removeAt(4)
             removeAt(4)
         }
-        assertEquals(0, PttBbsSessionClient.planNextVeditBodyDeleteCount(afterDeleteRows.joinToString("\n"), cursorRow = 4))
+        assertEquals(0, BbsArticleService.planNextVeditBodyDeleteCount(afterDeleteRows.joinToString("\n"), cursorRow = 4))
 
         // Editable body extraction strips header and footer/pushes cleanly
-        val extracted = PttBbsSessionClient.extractEditableBodyFromArticleLines(
+        val extracted = BbsArticleService.extractEditableBodyFromArticleLines(
             listOf(
                 " 作者  desperado38 (測試者)                                 看板  Test",
                 " 標題  bbbb",
@@ -960,20 +965,20 @@ class PttParserAndHelperTest {
             appendLine("請確定刪除(Y/N)?[N] ")
             repeat(18) { appendLine("") }
         }
-        assertTrue(PttBbsSessionClient.isDeleteArticleConfirmPrompt(delPromptWithTrailingBlanks))
+        assertTrue(BbsArticleService.isDeleteArticleConfirmPrompt(delPromptWithTrailingBlanks))
 
         val delPromptShortForm = buildString {
             appendLine("   688 +  12/03 desperado38  □ abcd")
             appendLine("請確定[N]")
             repeat(18) { appendLine("") }
         }
-        assertTrue(PttBbsSessionClient.isDeleteArticleConfirmPrompt(delPromptShortForm))
+        assertTrue(BbsArticleService.isDeleteArticleConfirmPrompt(delPromptShortForm))
 
         val editTitlePromptTop = buildString {
             appendLine("新標題：abcd")
             repeat(20) { appendLine("") }
         }
-        assertTrue(PttBbsSessionClient.isEditTitleInputPrompt(editTitlePromptTop))
+        assertTrue(BbsArticleService.isEditTitleInputPrompt(editTitlePromptTop))
 
         // Exact real mbbsd/bbs.c edit_title() screen: row 23 has `標題：abcd` WHILE row 24 keeps `文章列表`!
         val realMbbsdEditTitleInput = buildString {
@@ -981,7 +986,7 @@ class PttParserAndHelperTest {
             appendLine("標題：abcd")
             append(" 文章列表  (^P)發表 (y)回應 (X)推文 (d)刪除 (→)閱讀 (b)進板  (←)離開 (h)說明")
         }
-        assertTrue(PttBbsSessionClient.isEditTitleInputPrompt(realMbbsdEditTitleInput))
+        assertTrue(BbsArticleService.isEditTitleInputPrompt(realMbbsdEditTitleInput))
 
         // Exact real mbbsd/bbs.c edit_title() confirmation: row 23 has `確定(Y/N)?[n] ` WHILE row 24 keeps `文章列表`!
         val realMbbsdEditTitleConfirm = buildString {
@@ -989,7 +994,7 @@ class PttParserAndHelperTest {
             appendLine("確定(Y/N)?[n] ")
             append(" 文章列表  (^P)發表 (y)回應 (X)推文 (d)刪除 (→)閱讀 (b)進板  (←)離開 (h)說明")
         }
-        assertTrue(PttBbsSessionClient.isEditTitleConfirmPrompt(realMbbsdEditTitleConfirm))
+        assertTrue(BbsArticleService.isEditTitleConfirmPrompt(realMbbsdEditTitleConfirm))
 
         // Modern pttbbs bof_bbs_get_post_body() vedit screen: body only (no header/footer) + `~` EOF markers!
         val modernBofVeditScreen = mutableListOf(
@@ -1001,14 +1006,14 @@ class PttParserAndHelperTest {
         while (modernBofVeditScreen.size < 23) modernBofVeditScreen.add("~")
         modernBofVeditScreen.add(" 編輯文章 (^X)存檔 (^C)色碼   (Esc-h)按鍵 (^Z)說明  ∥ 插入 | aipr |  1: 1")
         val bofFull = modernBofVeditScreen.joinToString("\n")
-        assertEquals(0, PttBbsSessionClient.countVeditHeaderLines(bofFull))
+        assertEquals(0, BbsArticleService.countVeditHeaderLines(bofFull))
         // Must delete ONLY the 4 real body lines and STOP strictly at `~` (row 4)!
-        assertEquals(4, PttBbsSessionClient.planNextVeditBodyDeleteCount(bofFull, cursorRow = 0))
+        assertEquals(4, BbsArticleService.planNextVeditBodyDeleteCount(bofFull, cursorRow = 0))
 
         // Once all 4 body lines are deleted and row 0 is `~`, MUST return 0!
         val bofEmptyAfterDelete = (List(23) { "~" } +
             " 編輯文章 (^X)存檔 (^C)色碼   (Esc-h)按鍵 (^Z)說明  ∥ 插入 | aipr |  1: 1").joinToString("\n")
-        assertEquals(0, PttBbsSessionClient.planNextVeditBodyDeleteCount(bofEmptyAfterDelete, cursorRow = 0))
+        assertEquals(0, BbsArticleService.planNextVeditBodyDeleteCount(bofEmptyAfterDelete, cursorRow = 0))
 
         // PyPtt-matched login crash-recovery draft prompt MUST send `Q\r` instead of hanging!
         val unfinishedDraftLoginScreen = buildString {
@@ -1017,20 +1022,20 @@ class PttParserAndHelperTest {
             appendLine(": Sent from NuPTT on my Vivo V2503.")
         }
         assertEquals(
-            PttBbsSessionClient.Companion.LoginStepDecision.Send("Q\r"),
-            PttBbsSessionClient.resolveLoginStepDecision(unfinishedDraftLoginScreen, allowKickDuplicate = false)
+            BbsAuthService.LoginStepDecision.Send("Q\r"),
+            BbsAuthService.resolveLoginStepDecision(unfinishedDraftLoginScreen, allowKickDuplicate = false)
         )
         assertEquals(
-            PttBbsSessionClient.Companion.LoginStepDecision.Send("\r"),
-            PttBbsSessionClient.resolveLoginStepDecision("請選擇暫存檔 (0-9)[0]: ", allowKickDuplicate = false)
+            BbsAuthService.LoginStepDecision.Send("\r"),
+            BbsAuthService.resolveLoginStepDecision("請選擇暫存檔 (0-9)[0]: ", allowKickDuplicate = false)
         )
         assertEquals(
-            PttBbsSessionClient.Companion.LoginStepDecision.Send("y\r"),
-            PttBbsSessionClient.resolveLoginStepDecision("您要刪除以上錯誤嘗試的記錄嗎? [Y/n] ", allowKickDuplicate = false)
+            BbsAuthService.LoginStepDecision.Send("y\r"),
+            BbsAuthService.resolveLoginStepDecision("您要刪除以上錯誤嘗試的記錄嗎? [Y/n] ", allowKickDuplicate = false)
         )
         assertEquals(
-            PttBbsSessionClient.Companion.LoginStepDecision.ReachedMainMenu,
-            PttBbsSessionClient.resolveLoginStepDecision("【主功能表】 批踢踢實業坊", allowKickDuplicate = false)
+            BbsAuthService.LoginStepDecision.ReachedMainMenu,
+            BbsAuthService.resolveLoginStepDecision("【主功能表】 批踢踢實業坊", allowKickDuplicate = false)
         )
     }
 
@@ -1077,25 +1082,25 @@ class PttParserAndHelperTest {
         val coolNoSec = "無法在這麼短的時間內連續推文，請稍後再試"
         val partialPacket = "禁止快速連續推文"
 
-        assertTrue(PttBbsSessionClient.isPushCooldownMessage(coolWait5))
-        assertTrue(PttBbsSessionClient.isPushCooldownMessage(coolWait15))
-        assertTrue(PttBbsSessionClient.isPushCooldownMessage(coolWait10))
-        assertTrue(PttBbsSessionClient.isPushCooldownMessage(coolNoSec))
+        assertTrue(BbsPushAndReplyService.isPushCooldownMessage(coolWait5))
+        assertTrue(BbsPushAndReplyService.isPushCooldownMessage(coolWait15))
+        assertTrue(BbsPushAndReplyService.isPushCooldownMessage(coolWait10))
+        assertTrue(BbsPushAndReplyService.isPushCooldownMessage(coolNoSec))
 
-        assertEquals(5L, PttBbsSessionClient.parsePushCooldownSeconds(coolWait5))
-        assertEquals(15L, PttBbsSessionClient.parsePushCooldownSeconds(coolWait15))
-        assertEquals(10L, PttBbsSessionClient.parsePushCooldownSeconds(coolWait10))
-        assertEquals(null, PttBbsSessionClient.parsePushCooldownSeconds(coolNoSec))
+        assertEquals(5L, BbsPushAndReplyService.parsePushCooldownSeconds(coolWait5))
+        assertEquals(15L, BbsPushAndReplyService.parsePushCooldownSeconds(coolWait15))
+        assertEquals(10L, BbsPushAndReplyService.parsePushCooldownSeconds(coolWait10))
+        assertEquals(null, BbsPushAndReplyService.parsePushCooldownSeconds(coolNoSec))
 
         // Must catch partial-packet cooldown notice BEFORE `請按任意鍵` finishes arriving
-        assertTrue(PttBbsSessionClient.isPushRejectionOrNotice(partialPacket))
+        assertTrue(BbsPushAndReplyService.isPushRejectionOrNotice(partialPacket))
 
         // Only real push input prompts are accepted; footers/choice/cooldowns must be rejected
-        assertTrue(PttBbsSessionClient.isPushInputPrompt("→ desperado38: "))
-        assertTrue(PttBbsSessionClient.isPushInputPrompt("推 desperado38: "))
-        assertTrue(!PttBbsSessionClient.isPushInputPrompt(" 文章列表  (^P)發表 (y)回應 (X)推文 (d)刪除"))
-        assertTrue(!PttBbsSessionClient.isPushInputPrompt("您覺得這篇文章 1.值得推薦 2.給它噓聲 3.只加→註解 [1]? "))
-        assertTrue(!PttBbsSessionClient.isPushInputPrompt(coolWait5))
+        assertTrue(BbsPushAndReplyService.isPushInputPrompt("→ desperado38: "))
+        assertTrue(BbsPushAndReplyService.isPushInputPrompt("推 desperado38: "))
+        assertTrue(!BbsPushAndReplyService.isPushInputPrompt(" 文章列表  (^P)發表 (y)回應 (X)推文 (d)刪除"))
+        assertTrue(!BbsPushAndReplyService.isPushInputPrompt("您覺得這篇文章 1.值得推薦 2.給它噓聲 3.只加→註解 [1]? "))
+        assertTrue(!BbsPushAndReplyService.isPushInputPrompt(coolWait5))
     }
 
     @Test

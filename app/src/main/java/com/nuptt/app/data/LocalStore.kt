@@ -278,16 +278,20 @@ class LocalStore(context: Context) {
             clearLegacyPlaintextAccount()
             return null
         }
-        secureStore.saveAccount(legacyUser, legacyPass)
-        clearLegacyPlaintextAccount()
+        if (secureStore.saveAccount(legacyUser, legacyPass)) {
+            clearLegacyPlaintextAccount()
+        }
         return legacyUser to legacyPass
     }
 
     fun getSavedAccounts(): List<SavedAccountEntry> = secureStore.loadVault().accounts
 
-    fun saveAccount(userId: String, password: String) {
-        secureStore.saveAccount(userId, password)
-        clearLegacyPlaintextAccount()
+    fun saveAccount(userId: String, password: String): Boolean {
+        val saved = secureStore.saveAccount(userId, password)
+        if (saved) {
+            clearLegacyPlaintextAccount()
+        }
+        return saved
     }
 
     fun switchSavedAccount(userId: String): Pair<String, String>? {
@@ -297,13 +301,16 @@ class LocalStore(context: Context) {
     /**
      * Logs out the current session while keeping saved accounts encrypted in Keystore for quick switch.
      */
-    fun deactivateCurrentAccount() {
-        secureStore.deactivateCurrentAccount()
-        clearLegacyPlaintextAccount()
+    fun deactivateCurrentAccount(): Boolean {
+        val ok = secureStore.deactivateCurrentAccount()
+        if (ok) {
+            clearLegacyPlaintextAccount()
+        }
+        return ok
     }
 
-    fun removeSavedAccount(userId: String) {
-        secureStore.removeAccount(userId)
+    fun removeSavedAccount(userId: String): Boolean {
+        return secureStore.removeAccount(userId)
     }
 
     fun clearSavedAccount() {

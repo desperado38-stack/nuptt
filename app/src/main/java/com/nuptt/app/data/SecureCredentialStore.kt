@@ -2,11 +2,15 @@ package com.nuptt.app.data
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -93,13 +97,36 @@ object AccountVaultCodec {
         }
         return AccountVaultPayload(version = 2, activeUsername = nextActive, accounts = remaining)
     }
+
+    /**
+     * Classifies whether a decryption/parsing error proves permanent key invalidation or
+     * unrecoverable data corruption (safe to reset) versus a transient AndroidKeyStore failure
+     * (must NOT wipe saved user credentials).
+     */
+    fun isPermanentVaultCorruption(error: Throwable): Boolean {
+        return generateSequence(error) { it.cause }.any { cause ->
+            cause is KeyPermanentlyInvalidatedException ||
+                cause is UnrecoverableKeyException ||
+                cause is AEADBadTagException ||
+                cause is JSONException ||
+                cause is IllegalArgumentException
+        }
+    }
+
+    fun isPermanentKeyLoss(error: Throwable): Boolean {
+        return generateSequence(error) { it.cause }.any { cause ->
+            cause is KeyPermanentlyInvalidatedException ||
+                cause is UnrecoverableKeyException
+        }
+    }
 }
 
 /**
  * Hardware-backed AndroidKeyStore (AES-256-GCM) multi-account credential store.
  * - Keeps saved accounts encrypted on device only (`allowBackup="false"` in AndroidManifest).
  * - Supports one-click account switching and `deactivateOnly` logout.
- * - Recovers safely from invalidated keys / corrupted ciphertext without crashing or sending ciphertext to PTT.
+ * - Only clears ciphertext when key invalidation or data corruption is confirmed; preserves
+ *   saved accounts across transient KeyStore errors and reports write failures to callers.
  */
 class SecureCredentialStore(context: Context) {
 
@@ -115,17 +142,28 @@ class SecureCredentialStore(context: Context) {
         private const val IV_SEPARATOR = ":"
     }
 
-    fun loadVault(): AccountVaultPayload {
-        val encoded = prefs.getString(KEY_VAULT_CIPHER, null) ?: return AccountVaultPayload()
+    fun loadVaultResult(): Result<AccountVaultPayload> {
+        val encoded = prefs.getString(KEY_VAULT_CIPHER, null)
+            ?: return Result.success(AccountVaultPayload())
         return runCatching {
             val plaintext = decrypt(encoded)
             AccountVaultCodec.decode(plaintext)
-        }.getOrElse {
-            // Safely reset unreadable ciphertext so the app never sends garbage to PTT
-            clearAll()
-            AccountVaultPayload()
+        }.recoverCatching { err ->
+            if (AccountVaultCodec.isPermanentVaultCorruption(err)) {
+                if (AccountVaultCodec.isPermanentKeyLoss(err)) {
+                    deleteMasterKeyQuietly()
+                }
+                clearAll()
+                AccountVaultPayload()
+            } else {
+                // Transient KeyStore / Binder failure: DO NOT wipe saved ciphertext!
+                throw err
+            }
         }
     }
+
+    fun loadVault(): AccountVaultPayload =
+        loadVaultResult().getOrDefault(AccountVaultPayload())
 
     fun getActiveAccount(): SavedAccountEntry? {
         val vault = loadVault()
@@ -133,41 +171,59 @@ class SecureCredentialStore(context: Context) {
         return vault.accounts.firstOrNull { it.username.equals(active, ignoreCase = true) }
     }
 
-    fun saveAccount(username: String, password: String) {
-        val updated = AccountVaultCodec.upsertAccount(loadVault(), username, password)
-        persistVault(updated)
+    fun saveAccount(username: String, password: String): Boolean {
+        val current = loadVaultResult().getOrElse { return false }
+        val updated = AccountVaultCodec.upsertAccount(current, username, password)
+        return persistVault(updated)
     }
 
     fun switchActiveAccount(username: String): SavedAccountEntry? {
-        val vault = loadVault()
+        val vault = loadVaultResult().getOrElse { return null }
         val target = vault.accounts.firstOrNull { it.username.equals(username.trim(), ignoreCase = true) }
             ?: return null
         val updated = AccountVaultCodec.upsertAccount(vault, target.username, target.password)
-        persistVault(updated)
-        return target
+        return if (persistVault(updated)) target else null
     }
 
     /**
      * Logs out the current session while keeping saved accounts in Keystore for quick re-login.
      */
-    fun deactivateCurrentAccount() {
-        val updated = AccountVaultCodec.deactivateOnly(loadVault())
-        persistVault(updated)
+    fun deactivateCurrentAccount(): Boolean {
+        val current = loadVaultResult().getOrElse { return false }
+        val updated = AccountVaultCodec.deactivateOnly(current)
+        return persistVault(updated)
     }
 
-    fun removeAccount(username: String) {
-        val updated = AccountVaultCodec.removeAccount(loadVault(), username)
-        persistVault(updated)
+    fun removeAccount(username: String): Boolean {
+        val current = loadVaultResult().getOrElse { return false }
+        val updated = AccountVaultCodec.removeAccount(current, username)
+        return persistVault(updated)
     }
 
     fun clearAll() {
         prefs.edit().remove(KEY_VAULT_CIPHER).apply()
     }
 
-    private fun persistVault(payload: AccountVaultPayload) {
+    private fun deleteMasterKeyQuietly() {
+        runCatching {
+            val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) {
+                ks.deleteEntry(KEY_ALIAS)
+            }
+        }
+    }
+
+    private fun persistVault(payload: AccountVaultPayload): Boolean {
         val json = AccountVaultCodec.encode(payload)
-        val encrypted = runCatching { encrypt(json) }.getOrNull() ?: return
-        prefs.edit().putString(KEY_VAULT_CIPHER, encrypted).apply()
+        val encrypted = runCatching { encrypt(json) }.recoverCatching { err ->
+            if (AccountVaultCodec.isPermanentKeyLoss(err)) {
+                deleteMasterKeyQuietly()
+                encrypt(json)
+            } else {
+                throw err
+            }
+        }.getOrNull() ?: return false
+        return prefs.edit().putString(KEY_VAULT_CIPHER, encrypted).commit()
     }
 
     private fun getOrCreateKey(): SecretKey {
