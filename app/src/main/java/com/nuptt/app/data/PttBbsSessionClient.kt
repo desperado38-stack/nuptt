@@ -1,5 +1,6 @@
 package com.nuptt.app.data
 
+import com.nuptt.app.data.bbs.BbsMailService
 import com.nuptt.app.model.ArticleSummary
 import com.nuptt.app.model.BoardItem
 import com.nuptt.app.model.BoardPage
@@ -232,10 +233,6 @@ class PttBbsSessionClient(
         }
 
         private val POST_CATEGORY_ITEM_REGEX = Regex("""(?:^|[\s：:])([1-9])\.\s{0,3}([^\s()（）]{1,12})""")
-        private val MAIL_CAPACITY_REGEX = Regex("""容量\s*[:：]\s*(\d+)\s*/\s*(\d+)""")
-        private val BBS_MAIL_ROW_REGEX = Regex(
-            """^[●>\s]*(\d+)\s+([+rRmMdD~!=*])?\s*(\s?[1-9]/\d{2}|1[0-2]/\d{2})\s+(\S+)\s+(?:(□|R:|轉|◇|●)\s*)?(.*)$"""
-        )
 
         private fun isBoxBorderLine(line: String): Boolean {
             val t = line.trim()
@@ -673,63 +670,14 @@ class PttBbsSessionClient(
         /**
          * Matches PTT's `mbbsd/mail.c` inbox list footer row.
          */
-        fun isMailInboxFooter(bottomLine: String): Boolean {
-            return bottomLine.contains("郵件選單") ||
-                bottomLine.contains("信件選讀") ||
-                bottomLine.contains("閱讀信件") ||
-                (bottomLine.contains("(d)刪除") && (bottomLine.contains("(r") || bottomLine.contains("(y)")))
-        }
+        fun isMailInboxFooter(bottomLine: String): Boolean =
+            BbsMailService.isMailInboxFooter(bottomLine)
 
         /**
          * Parses PTT's `我的信箱` (Mail Inbox) VT100 screen into mail summaries plus optional `(used, max)` capacity.
          */
-        fun parseMailInboxScreen(screenText: String): Triple<List<PttMailSummary>, Int?, Int?> {
-            val lines = screenText.lines()
-            var usedCount: Int? = null
-            var maxCount: Int? = null
-            for (i in 0 until minOf(4, lines.size)) {
-                MAIL_CAPACITY_REGEX.find(lines[i])?.let { m ->
-                    usedCount = m.groupValues[1].toIntOrNull()
-                    maxCount = m.groupValues[2].toIntOrNull()
-                }
-            }
-
-            val mails = mutableListOf<PttMailSummary>()
-            for (i in lines.indices) {
-                if (lines.size >= 24 && (i < 3 || i >= 23)) continue
-                val line = lines[i].trimEnd()
-                if (line.isBlank()) continue
-
-                val m = BBS_MAIL_ROW_REGEX.matchEntire(line) ?: continue
-                val idx = m.groupValues[1].toIntOrNull() ?: continue
-                val flag = m.groupValues[2].trim()
-                val dateText = m.groupValues[3].trim()
-                val senderId = m.groupValues[4].trim()
-                val prefix = m.groupValues[5].trim()
-                val rawTitle = m.groupValues[6].trim()
-                if (senderId.isEmpty() && rawTitle.isEmpty()) continue
-
-                val normalizedTitle = when {
-                    prefix == "R:" && !rawTitle.startsWith("Re:", ignoreCase = true) -> "Re: $rawTitle"
-                    prefix == "轉" && !rawTitle.startsWith("Fw:", ignoreCase = true) -> "Fw: $rawTitle"
-                    else -> rawTitle.ifEmpty { "(無標題)" }
-                }
-
-                mails.add(
-                    PttMailSummary(
-                        index = idx,
-                        statusFlag = flag,
-                        isUnread = flag == "+" || flag == "M",
-                        isReplied = flag == "r" || flag == "R",
-                        isMarked = flag == "m" || flag == "M" || flag == "R",
-                        dateText = dateText,
-                        senderId = senderId,
-                        title = normalizedTitle
-                    )
-                )
-            }
-            return Triple(mails, usedCount, maxCount)
-        }
+        fun parseMailInboxScreen(screenText: String): Triple<List<PttMailSummary>, Int?, Int?> =
+            BbsMailService.parseMailInboxScreen(screenText)
     }
 
     private val readerMutex = Mutex()
@@ -2726,16 +2674,10 @@ class PttBbsSessionClient(
                 rows
             }
 
-            val sorted = collected
-                .distinctBy { it.index }
-                .sortedByDescending { it.index }
-            val oldest = sorted.minOfOrNull { it.index }
-            PttMailInboxPage(
-                mails = sorted,
+            BbsMailService.buildMailInboxPage(
+                collected = collected,
                 usedCount = usedCount,
-                maxCount = maxCount,
-                oldestIndex = oldest,
-                hasMoreOlder = oldest != null && oldest > 1
+                maxCount = maxCount
             )
         }
     }
@@ -2857,7 +2799,7 @@ class PttBbsSessionClient(
                 timeoutMs = 4500L
             )
             var screen = session.waitForScreenSettled(afterSequence = seqS, quietMs = 140L, maxWaitMs = 800L)
-            if (screen.contains("權限不足") || screen.contains("無法寄信") || screen.contains("尚未通過認證")) {
+            if (BbsMailService.isMailPermissionDenied(screen)) {
                 if (screen.contains("請按任意鍵")) {
                     session.send(" ")
                     delay(120)
@@ -3035,11 +2977,7 @@ class PttBbsSessionClient(
             session.send("${mailSummary.index}\r")
             val screen = session.waitForScreenSettled(afterSequence = seqJump, quietMs = 150L, maxWaitMs = 900L)
 
-            val highlightedLine = screen.lines().firstOrNull { line ->
-                val trimmed = line.trimStart()
-                trimmed.startsWith("●") || trimmed.startsWith(">")
-            }.orEmpty()
-            val highlightedNum = Regex("""^[●>\s]*(\d+)\s+""").find(highlightedLine)?.groupValues?.get(1)?.toIntOrNull()
+            val highlightedNum = BbsMailService.extractHighlightedMailIndex(screen)
             if (highlightedNum != null && highlightedNum != mailSummary.index) {
                 throw IllegalStateException("信箱清單已變動，請先重新整理後再刪除")
             }
@@ -3051,7 +2989,7 @@ class PttBbsSessionClient(
                 afterSequence = seqDel,
                 timeoutMs = 3500L
             )
-            if (prompt.contains("標記") || prompt.contains("保留") || prompt.contains("無法刪除")) {
+            if (BbsMailService.isMailProtectedFromDelete(prompt)) {
                 if (prompt.contains("請按任意鍵")) {
                     session.send(" ")
                     delay(120)
