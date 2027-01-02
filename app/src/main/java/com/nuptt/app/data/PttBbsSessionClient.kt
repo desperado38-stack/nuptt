@@ -1,5 +1,8 @@
 package com.nuptt.app.data
 
+import com.nuptt.app.data.bbs.BbsArticleService
+import com.nuptt.app.data.bbs.BbsAuthService
+import com.nuptt.app.data.bbs.BbsBoardService
 import com.nuptt.app.data.bbs.BbsMailService
 import com.nuptt.app.model.ArticleSummary
 import com.nuptt.app.model.BoardItem
@@ -234,21 +237,15 @@ class PttBbsSessionClient(
 
         private val POST_CATEGORY_ITEM_REGEX = Regex("""(?:^|[\s：:])([1-9])\.\s{0,3}([^\s()（）]{1,12})""")
 
-        private fun isBoxBorderLine(line: String): Boolean {
-            val t = line.trim()
-            if (t.isEmpty()) return false
-            return t.startsWith("│") || t.startsWith("║") ||
-                t.startsWith("┌") || t.startsWith("└") ||
-                t.startsWith("├") || t.startsWith("┤") ||
-                t.endsWith("│") || t.endsWith("║")
-        }
+        private fun isBoxBorderLine(line: String): Boolean =
+            BbsArticleService.isBoxBorderLine(line)
 
         private fun isBottomNoticeOrPager(screenText: String): Boolean {
             val bottom = screenText.lines().lastOrNull().orEmpty()
             return bottom.contains("請按任意鍵") ||
                 bottom.contains("按任意鍵") ||
                 bottom.contains("瀏覽 第") ||
-                isBoardArticleListFooter(bottom)
+                BbsBoardService.isBoardArticleListFooter(bottom)
         }
 
         private fun nonBoxedPromptLines(screenText: String, tailLimit: Int = 10): List<String> {
@@ -264,55 +261,25 @@ class PttBbsSessionClient(
             return slice.filter { it.isNotBlank() && !isBoxBorderLine(it) }
         }
 
-        fun summarizeScreenTail(screenText: String): String {
-            val meaningful = screenText.lines()
-                .map { it.trim() }
-                .filter { line ->
-                    line.isNotEmpty() &&
-                        !line.all { ch -> ch in "─═┌┐└┘├┤┬┴┼│║ -_=" }
-                }
-            val joined = meaningful.takeLast(2).joinToString(" / ").trim()
-            return if (joined.length > 90) joined.take(89) + "…" else joined.ifEmpty { "空畫面" }
-        }
+        fun summarizeScreenTail(screenText: String): String =
+            BbsArticleService.summarizeScreenTail(screenText)
 
-        fun extractNonBlankTail(screenText: String, maxLines: Int = 4): String {
-            return screenText.lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .takeLast(maxLines)
-                .joinToString("\n")
-        }
+        fun extractNonBlankTail(screenText: String, maxLines: Int = 4): String =
+            BbsArticleService.extractNonBlankTail(screenText, maxLines)
 
         /**
          * Returns the last non-blank lines EXCLUDING the bottom `文章列表` / `文章選讀` status row.
          * Critical for `mbbsd/bbs.c` `edit_title()` (`T`), which prints `標題：` and `確定(Y/N)?[n]`
          * on row `b_lines - 1` while row `b_lines` keeps displaying `文章列表`.
          */
-        fun extractPromptLinesAboveFooter(screenText: String, maxLines: Int = 4): String {
-            return screenText.lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && !isBoardArticleListFooter(it) }
-                .takeLast(maxLines)
-                .joinToString("\n")
-        }
+        fun extractPromptLinesAboveFooter(screenText: String, maxLines: Int = 4): String =
+            BbsArticleService.extractPromptLinesAboveFooter(screenText, maxLines)
 
-        fun isDeleteArticleConfirmPrompt(screenText: String): Boolean {
-            val above = extractPromptLinesAboveFooter(screenText, maxLines = 4)
-            return above.contains("請確定") ||
-                above.contains("確定刪除") ||
-                above.contains("(Y/N)", ignoreCase = true) ||
-                above.contains("[y/n]", ignoreCase = true)
-        }
+        fun isDeleteArticleConfirmPrompt(screenText: String): Boolean =
+            BbsArticleService.isDeleteArticleConfirmPrompt(screenText)
 
-        fun isEditTitleInputPrompt(screenText: String): Boolean {
-            val above = extractPromptLinesAboveFooter(screenText, maxLines = 4)
-            val nonBlank = screenText.lines().map { it.trim() }.filter { it.isNotEmpty() && !isBoardArticleListFooter(it) }
-            val candidates = (nonBlank.take(3) + nonBlank.takeLast(4)).joinToString("\n")
-            return above.contains("標題：") ||
-                above.contains("標題:") ||
-                above.contains("新標題") ||
-                candidates.contains("新標題")
-        }
+        fun isEditTitleInputPrompt(screenText: String): Boolean =
+            BbsArticleService.isEditTitleInputPrompt(screenText)
 
         sealed interface LoginStepDecision {
             object ReachedMainMenu : LoginStepDecision
@@ -609,63 +576,23 @@ class PttBbsSessionClient(
          * Never triggers when the screen is already prompting for category/title or inside the editor,
          * and ignores board `post_note` rule boxes (`│ ... │` / `║ ... ║`).
          */
-        fun extractPostRestrictionError(screenText: String): String? {
-            if (isPostCategoryOrTitlePrompt(screenText) || isEditorScreen(screenText)) {
-                return null
-            }
-            val errorTokens = listOf(
-                "未達看板",
-                "權限不足",
-                "無法發表",
-                "無法發文",
-                "禁止發表",
-                "禁止發文",
-                "水桶",
-                "尚無法發文",
-                "唯讀",
-                "限定管理人員",
-                "發文次數過多",
-                "尚未通過認證",
-                "尚未註冊",
-                "字數不足",
-                "過短",
-                "發表失敗",
-                "登入次數不足",
-                "退文過多"
+        fun extractPostRestrictionError(screenText: String): String? =
+            BbsArticleService.extractPostRestrictionError(
+                screenText = screenText,
+                isCategoryOrTitlePrompt = isPostCategoryOrTitlePrompt(screenText),
+                isEditor = isEditorScreen(screenText)
             )
-            val lines = screenText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            // Prefer PTT vmsg bottom line (`◆ ... 請按任意鍵繼續`) or non-boxed restriction lines
-            val nonBoxedLines = lines.filterNot { line ->
-                line.startsWith("│") || line.startsWith("║") || line.startsWith("┌") || line.startsWith("└") ||
-                    line.endsWith("│") || line.endsWith("║")
-            }
-            val matchedLine = nonBoxedLines.lastOrNull { line ->
-                errorTokens.any { token -> line.contains(token) }
-            } ?: return null
-
-            return matchedLine
-                .replace("請按任意鍵繼續", "")
-                .replace("◆", "")
-                .trim()
-                .ifEmpty { "您的帳號目前無法在此看板發表文章" }
-        }
 
         /**
          * Extracts the most descriptive error message from a screen that ALREADY proved to be a
          * rejection (because dismissing it returned PTT back to the board article list).
          */
-        fun extractConfirmedPostRejectionReason(screenText: String): String {
-            extractPostRestrictionError(screenText)?.let { return it }
-            val lines = screenText.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val vmsgLine = lines.lastOrNull {
-                it.contains("請按任意鍵") || it.startsWith("◆")
-            }?.replace("請按任意鍵繼續", "")
-                ?.replace("請按任意鍵", "")
-                ?.replace("◆", "")
-                ?.trim()
-            if (!vmsgLine.isNullOrEmpty()) return vmsgLine
-            return "您的帳號目前無法在此看板發表文章（可能未達門檻、水桶中或唯讀看板）"
-        }
+        fun extractConfirmedPostRejectionReason(screenText: String): String =
+            BbsArticleService.extractConfirmedPostRejectionReason(
+                screenText = screenText,
+                isCategoryOrTitlePrompt = isPostCategoryOrTitlePrompt(screenText),
+                isEditor = isEditorScreen(screenText)
+            )
 
         /**
          * Matches PTT's `mbbsd/mail.c` inbox list footer row.

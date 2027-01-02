@@ -27,6 +27,9 @@ import com.nuptt.app.model.PushType
 import com.nuptt.app.model.SearchRecord
 import com.nuptt.app.model.UiFontScalePreset
 import com.nuptt.app.ui.components.prefetchCoverImage
+import com.nuptt.app.ui.coordinator.ArticleSyncCoordinator
+import com.nuptt.app.ui.coordinator.HotFeedCoordinator
+import com.nuptt.app.ui.coordinator.ProfileAndUpdateCoordinator
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -47,6 +50,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as NuPttApplication
     private val localStore = LocalStore(app)
+    private val profileCoordinator = ProfileAndUpdateCoordinator(localStore)
     private val repository = PttRepository(app.sharedHttpClient)
     private val bbsClient = PttBbsSessionClient(app.sharedHttpClient)
 
@@ -134,7 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         NuPttUiState(
             isStartupLoading = initialCachedFeed == null,
             isBackgroundRefreshingStartup = initialCachedFeed != null &&
-                (System.currentTimeMillis() - initialCachedFeed.savedAtMillis) > initialRankingMode.cacheFreshMs,
+                HotFeedCoordinator.isCacheStale(initialCachedFeed.savedAtMillis, initialRankingMode),
             hotBoards = initialCachedFeed?.hotBoards.orEmpty(),
             jHotArticles = initialCachedFeed?.nuHotArticles.orEmpty(),
             customHotArticles = initialCachedFeed?.customHotArticles.orEmpty(),
@@ -2618,12 +2622,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Profile Backup & Restore (account IDs only; passwords never exported) ----
 
-    fun buildProfileBackupJson(): String {
-        return ProfileBackupManager.serialize(localStore.buildProfileBackup())
-    }
+    fun buildProfileBackupJson(): String = profileCoordinator.buildBackupJson()
 
     fun prepareImportProfileBackup(rawJson: String) {
-        ProfileBackupManager.parse(rawJson).fold(
+        profileCoordinator.parseBackupJson(rawJson).fold(
             onSuccess = { backup ->
                 _uiState.update { it.copy(pendingImportBackup = backup) }
             },
@@ -2642,38 +2644,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun confirmImportProfileBackup() {
         val backup = _uiState.value.pendingImportBackup ?: return
         val prevBoards = _uiState.value.customHotBoards
-        localStore.applyProfileBackup(backup)
-
-        val restoredBoards = localStore.getCustomHotBoards()
-        val restoredFontSp = localStore.getArticleFontSizeSp()
-        val restoredUiFontScale = localStore.getUiFontScalePreset()
-        val restoredShowImages = localStore.getShowCoverImages()
-        val restoredShowSnippets = localStore.getShowCoverSnippets()
-        val restoredConnMode = localStore.getConnectionMode()
-        val restoredRankMode = localStore.getHotRankingMode()
-        val restoredCloudProxy = localStore.getCloudImageProxyEnabled()
-        val restoredBookmarks = localStore.getBookmarks()
-        val restoredTracked = localStore.getTrackedArticles()
-        val restoredAccountIds = localStore.getRememberedAccountIds()
+        val snapshot = profileCoordinator.applyBackupAndReadSnapshot(backup)
 
         _uiState.update { state ->
             state.copy(
                 pendingImportBackup = null,
-                customHotBoards = restoredBoards,
-                articleFontSizeSp = restoredFontSp,
-                uiFontScalePreset = restoredUiFontScale,
-                showCoverImages = restoredShowImages,
-                showCoverSnippets = restoredShowSnippets,
-                connectionMode = restoredConnMode,
-                hotRankingMode = restoredRankMode,
-                cloudImageProxyEnabled = restoredCloudProxy,
-                bookmarkedArticles = restoredBookmarks,
-                trackedArticles = restoredTracked,
-                savedAccountUsernames = restoredAccountIds,
-                toastMessage = "已匯入設定檔（${restoredBoards.size} 個自選板、介面 ${restoredUiFontScale.label}、內文 ${restoredFontSp}sp）"
+                customHotBoards = snapshot.customHotBoards,
+                articleFontSizeSp = snapshot.articleFontSizeSp,
+                uiFontScalePreset = snapshot.uiFontScalePreset,
+                showCoverImages = snapshot.showCoverImages,
+                showCoverSnippets = snapshot.showCoverSnippets,
+                connectionMode = snapshot.connectionMode,
+                hotRankingMode = snapshot.hotRankingMode,
+                cloudImageProxyEnabled = snapshot.cloudImageProxyEnabled,
+                bookmarkedArticles = snapshot.bookmarks,
+                trackedArticles = snapshot.trackedArticles,
+                savedAccountUsernames = snapshot.rememberedAccountIds,
+                toastMessage = "已匯入設定檔（${snapshot.customHotBoards.size} 個自選板、介面 ${snapshot.uiFontScalePreset.label}、內文 ${snapshot.articleFontSizeSp}sp）"
             )
         }
-        if (restoredBoards != prevBoards) {
+        if (snapshot.customHotBoards != prevBoards) {
             refreshCustomHotCombined(forceNetwork = false, silent = false)
         }
     }
@@ -2801,7 +2791,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val detail = state.detail ?: return
         val creds = sessionCredentials ?: return
         val aid = detail.aid ?: PttUrlAndImageHelper.filenameToAid(detail.id) ?: return
-        val anchors = PttDualChannelMerger.extractTailAnchorSigs(detail.pushes)
+        val anchors = ArticleSyncCoordinator.extractTailAnchors(detail)
         updateArticleLayer(layerId) { it.copy(isSyncingLiveBbs = true) }
         viewModelScope.launch {
             val res = bbsClient.fetchLiveArticleSupplement(
@@ -2826,10 +2816,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 existingDetail = prev.detail
                             )
                             val nextDetail = applyLocalArticleOverrides(merged ?: liveBbs.detail)
-                            val delta = if (prev.detail != null) {
-                                (nextDetail.pushes.count { !it.isGapMarker } -
-                                    prev.detail.pushes.count { !it.isGapMarker }).coerceAtLeast(0)
-                            } else 0
+                            val delta = ArticleSyncCoordinator.computeNewPushDelta(prev.detail, nextDetail)
                             prev.copy(
                                 detail = nextDetail,
                                 isSyncingLiveBbs = false,

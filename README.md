@@ -4,7 +4,7 @@
 
 專為手機閱讀打造的原生 Android 批踢踢（PTT）客戶端，採用暗色系介面與「Web 快速讀文 ＋ `wss://ws.ptt.cc/bbs` 雙通道」架構，解決「廣告干擾」與「長連線頻繁斷線」兩大痛點。
 
-> **目前版本**：`v2.4.24` · 最低支援 Android 8.0 (API 26) · [⬇️ 下載最新正式版 APK](https://github.com/desperado38-stack/nuptt/releases/latest) · [查看所有版本](https://github.com/desperado38-stack/nuptt/releases)
+> **目前版本**：`v2.4.25` · 最低支援 Android 8.0 (API 26) · [⬇️ 下載最新正式版 APK](https://github.com/desperado38-stack/nuptt/releases/latest) · [查看所有版本](https://github.com/desperado38-stack/nuptt/releases)
 
 ---
 
