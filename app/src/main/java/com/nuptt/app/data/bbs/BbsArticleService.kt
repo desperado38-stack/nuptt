@@ -368,64 +368,15 @@ object BbsArticleService {
         signFile: Int,
         anonymous: Boolean
     ): ArticleSummary? {
-        var screen = session.enterPostPromptScreen(board)
-
+        val initialScreen = session.enterPostPromptScreen(board)
         val cleanCustomCat = customCategory?.trim()?.trim('[', ']').orEmpty()
-        var usedPresetCategory = false
 
-        if (hasCategorySelectionPrompt(screen)) {
-            val liveCategories = parsePostCategoriesFromScreen(screen)
-            val resolvedIdx = when {
-                categoryIndex != null && categoryIndex in 1..9 -> categoryIndex
-                cleanCustomCat.isNotEmpty() -> liveCategories.firstOrNull {
-                    it.label.equals(cleanCustomCat, ignoreCase = true)
-                }?.index
-                else -> null
-            }
-
-            val seqCat = session.updateSequence()
-            if (resolvedIdx != null) {
-                usedPresetCategory = true
-                session.send("$resolvedIdx\r")
-            } else {
-                session.send("\r")
-            }
-            session.waitForAny(
-                tokens = listOf(
-                    "標題：",
-                    "標題:",
-                    "請輸入標題",
-                    "文章標題",
-                    "保留給板主使用",
-                    "範本",
-                    "樣板",
-                    "請按任意鍵",
-                    "文章列表",
-                    "文章選讀"
-                ),
-                afterSequence = seqCat,
-                timeoutMs = 3500L
-            )
-            screen = session.waitForScreenSettled(afterSequence = seqCat, quietMs = 130L, maxWaitMs = 800L)
-
-            if (screen.contains("保留給板主使用")) {
-                session.send("\r\r")
-                delay(200)
-                throw IllegalStateException("此分類（例如 [公告]）保留給板主使用，請改選其他分類")
-            }
-
-            if (!hasTitleInputPrompt(screen) &&
-                (screen.contains("請按任意鍵") || screen.lines().lastOrNull().orEmpty().contains("按任意鍵"))
-            ) {
-                val seqAck = session.updateSequence()
-                session.send(" ")
-                screen = session.waitForScreenSettled(afterSequence = seqAck, quietMs = 140L, maxWaitMs = 900L)
-            }
-
-            if (BbsBoardService.isBoardArticleListFooter(screen.lines().lastOrNull().orEmpty())) {
-                throw IllegalStateException("看板拒絕了此分類選擇，請改選其他分類")
-            }
-        }
+        val usedPresetCategory = selectPostCategoryIfPrompted(
+            session = session,
+            initialScreen = initialScreen,
+            categoryIndex = categoryIndex,
+            cleanCustomCat = cleanCustomCat
+        )
 
         val titleToSend = if (!usedPresetCategory && cleanCustomCat.isNotEmpty() &&
             !cleanTitle.startsWith("[")
@@ -435,6 +386,102 @@ object BbsArticleService {
             cleanTitle
         }
 
+        val editorScreen = enterPostTitleAndAdvanceToEditor(session, titleToSend)
+
+        val editorBodyLines = editorScreen.lines().dropLast(1)
+        if (editorBodyLines.any { it.isNotBlank() }) {
+            session.send("\u0019".repeat(45))
+            delay(150)
+        }
+
+        val normalizedBody = cleanBody.replace("\r\n", "\n").replace("\n", "\r")
+        session.sendTextChunked("$normalizedBody\r")
+        delay(280)
+
+        val seqSave = session.updateSequence()
+        session.send("\u0018") // Ctrl+X
+        val saveScreen = session.waitForAny(
+            tokens = listOf("確定要儲存檔案嗎", "檔案處理", "(S)儲存", "[S]儲存", "儲存檔案"),
+            afterSequence = seqSave,
+            timeoutMs = 4500L
+        )
+        if (!saveScreen.contains("檔案處理") && !saveScreen.contains("儲存")) {
+            throw IllegalStateException("無法開啟發文存檔選單（PTT 畫面：${summarizeScreenTail(saveScreen)}）")
+        }
+
+        return saveAndConfirmNewPost(
+            session = session,
+            markCommitted = markCommitted,
+            saveScreen = saveScreen,
+            board = board,
+            authorUserId = authorUserId,
+            anonymous = anonymous,
+            signFile = signFile
+        )
+    }
+
+    private suspend fun selectPostCategoryIfPrompted(
+        session: BbsWsSession,
+        initialScreen: String,
+        categoryIndex: Int?,
+        cleanCustomCat: String
+    ): Boolean {
+        if (!hasCategorySelectionPrompt(initialScreen)) return false
+
+        val liveCategories = parsePostCategoriesFromScreen(initialScreen)
+        val resolvedIdx = when {
+            categoryIndex != null && categoryIndex in 1..9 -> categoryIndex
+            cleanCustomCat.isNotEmpty() -> liveCategories.firstOrNull {
+                it.label.equals(cleanCustomCat, ignoreCase = true)
+            }?.index
+            else -> null
+        }
+
+        val seqCat = session.updateSequence()
+        val usedPresetCategory = resolvedIdx != null
+        session.send(if (resolvedIdx != null) "$resolvedIdx\r" else "\r")
+        session.waitForAny(
+            tokens = listOf(
+                "標題：",
+                "標題:",
+                "請輸入標題",
+                "文章標題",
+                "保留給板主使用",
+                "範本",
+                "樣板",
+                "請按任意鍵",
+                "文章列表",
+                "文章選讀"
+            ),
+            afterSequence = seqCat,
+            timeoutMs = 3500L
+        )
+        var screen = session.waitForScreenSettled(afterSequence = seqCat, quietMs = 130L, maxWaitMs = 800L)
+
+        if (screen.contains("保留給板主使用")) {
+            session.send("\r\r")
+            delay(200)
+            throw IllegalStateException("此分類（例如 [公告]）保留給板主使用，請改選其他分類")
+        }
+
+        if (!hasTitleInputPrompt(screen) &&
+            (screen.contains("請按任意鍵") || screen.lines().lastOrNull().orEmpty().contains("按任意鍵"))
+        ) {
+            val seqAck = session.updateSequence()
+            session.send(" ")
+            screen = session.waitForScreenSettled(afterSequence = seqAck, quietMs = 140L, maxWaitMs = 900L)
+        }
+
+        if (BbsBoardService.isBoardArticleListFooter(screen.lines().lastOrNull().orEmpty())) {
+            throw IllegalStateException("看板拒絕了此分類選擇，請改選其他分類")
+        }
+        return usedPresetCategory
+    }
+
+    private suspend fun enterPostTitleAndAdvanceToEditor(
+        session: BbsWsSession,
+        titleToSend: String
+    ): String {
         val seqTitle = session.updateSequence()
         session.send("$titleToSend\r")
         session.waitForAny(
@@ -462,7 +509,7 @@ object BbsArticleService {
             afterSequence = seqTitle,
             timeoutMs = 4500L
         )
-        screen = session.waitForScreenSettled(afterSequence = seqTitle, quietMs = 150L, maxWaitMs = 950L)
+        var screen = session.waitForScreenSettled(afterSequence = seqTitle, quietMs = 150L, maxWaitMs = 950L)
 
         var lastPreEditorNotice = ""
         for (step in 0 until 6) {
@@ -517,28 +564,18 @@ object BbsArticleService {
             }
             throw IllegalStateException("無法進入文章編輯器（PTT 畫面：$tail）")
         }
+        return screen
+    }
 
-        val editorBodyLines = screen.lines().dropLast(1)
-        if (editorBodyLines.any { it.isNotBlank() }) {
-            session.send("\u0019".repeat(45))
-            delay(150)
-        }
-
-        val normalizedBody = cleanBody.replace("\r\n", "\n").replace("\n", "\r")
-        session.sendTextChunked("$normalizedBody\r")
-        delay(280)
-
-        val seqSave = session.updateSequence()
-        session.send("\u0018") // Ctrl+X
-        val saveScreen = session.waitForAny(
-            tokens = listOf("確定要儲存檔案嗎", "檔案處理", "(S)儲存", "[S]儲存", "儲存檔案"),
-            afterSequence = seqSave,
-            timeoutMs = 4500L
-        )
-        if (!saveScreen.contains("檔案處理") && !saveScreen.contains("儲存")) {
-            throw IllegalStateException("無法開啟發文存檔選單（PTT 畫面：${summarizeScreenTail(saveScreen)}）")
-        }
-
+    private suspend fun saveAndConfirmNewPost(
+        session: BbsWsSession,
+        markCommitted: () -> Unit,
+        saveScreen: String,
+        board: String,
+        authorUserId: String,
+        anonymous: Boolean,
+        signFile: Int
+    ): ArticleSummary? {
         markCommitted()
         var seqConfirm = session.updateSequence()
         session.send("s\r")

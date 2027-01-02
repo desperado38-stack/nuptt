@@ -128,7 +128,6 @@ fun MainViewModel.performLogin(userId: String, password: String, rememberMe: Boo
                     localStore.saveAccount(cleanUser, password)
                 } else {
                     localStore.deactivateCurrentAccount()
-                    true
                 }
                 val updatedAccounts = localStore.getSavedAccounts().map { it.username }
                 val baseModeToast = when (targetMode) {
@@ -136,10 +135,12 @@ fun MainViewModel.performLogin(userId: String, password: String, rememberMe: Boo
                     PttConnectionMode.DUAL_CHANNEL -> "⚡ 已登入 PTT ($cleanUser)，已啟用「混合」雙通道即時互補！"
                     PttConnectionMode.WEB_ONLY -> "已登入 PTT ($cleanUser)"
                 }
-                val modeToast = if (rememberMe && !savedOk) {
-                    "已登入 PTT ($cleanUser)，但本機安全儲存失敗（重開 App 後需重新輸入）"
-                } else {
-                    baseModeToast
+                val modeToast = when {
+                    rememberMe && !savedOk ->
+                        "已登入 PTT ($cleanUser)，但本機安全儲存失敗（重開 App 後需重新輸入）"
+                    !rememberMe && !savedOk ->
+                        "已登入 PTT ($cleanUser)，但更新本機登入狀態失敗（下次啟動可能仍會嘗試自動登入）"
+                    else -> baseModeToast
                 }
                 _uiState.update { state ->
                     state.copy(
@@ -215,14 +216,18 @@ fun MainViewModel.removeSavedAccount(userId: String) {
 fun MainViewModel.logout() {
     sessionCredentials = null
     bbsClient.closePersistentReaderSession()
-    localStore.deactivateCurrentAccount()
+    val deactivated = localStore.deactivateCurrentAccount()
     val savedUsers = localStore.getSavedAccounts().map { it.username }
     _uiState.update {
         it.copy(
             loggedInUser = null,
             savedAccountUsernames = savedUsers,
             unreadMailCount = 0,
-            toastMessage = "已登出 PTT 帳號"
+            toastMessage = if (deactivated) {
+                "已登出 PTT 帳號"
+            } else {
+                "已登出 PTT 帳號，但本機安全儲存區更新失敗（重開 App 後可能仍會自動登入）"
+            }
         )
     }
 }

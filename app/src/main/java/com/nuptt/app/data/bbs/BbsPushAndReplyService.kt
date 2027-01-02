@@ -265,6 +265,35 @@ object BbsPushAndReplyService {
         )
     }
 
+    private suspend fun selectTargetAid(session: BbsWsSession, aid: String) {
+        var seqAid = session.updateSequence()
+        session.send("$aid\r")
+        var aidScreen = session.waitForScreenSettled(afterSequence = seqAid, quietMs = 180L, maxWaitMs = 1400L)
+
+        if (aidScreen.contains("此狀態下無法使用搜尋")) {
+            if (aidScreen.contains("請按任意鍵")) {
+                val seqAck = session.updateSequence()
+                session.send(" ")
+                session.waitForScreenSettled(afterSequence = seqAck, quietMs = 110L, maxWaitMs = 600L)
+            }
+            val seqExitFilter = session.updateSequence()
+            session.send("\u001B[D")
+            session.waitForScreenSettled(afterSequence = seqExitFilter, quietMs = 160L, maxWaitMs = 900L)
+
+            seqAid = session.updateSequence()
+            session.send("$aid\r")
+            aidScreen = session.waitForScreenSettled(afterSequence = seqAid, quietMs = 180L, maxWaitMs = 1400L)
+        }
+
+        if (aidScreen.contains("找不到這個文章代碼") || aidScreen.contains("未搜尋")) {
+            if (aidScreen.contains("請按任意鍵")) {
+                session.send(" ")
+                delay(120)
+            }
+            throw IllegalStateException("看板中找不到此篇文章（可能已被刪除）")
+        }
+    }
+
     suspend fun submitPush(
         session: BbsWsSession,
         markCommitted: () -> Unit,
@@ -274,37 +303,7 @@ object BbsPushAndReplyService {
         segments: List<String>
     ): PushSubmitResult {
         session.ensureInBoardArticleList(board)
-
-        suspend fun selectTargetAid() {
-            var seqAid = session.updateSequence()
-            session.send("$aid\r")
-            var aidScreen = session.waitForScreenSettled(afterSequence = seqAid, quietMs = 180L, maxWaitMs = 1400L)
-
-            if (aidScreen.contains("此狀態下無法使用搜尋")) {
-                if (aidScreen.contains("請按任意鍵")) {
-                    val seqAck = session.updateSequence()
-                    session.send(" ")
-                    session.waitForScreenSettled(afterSequence = seqAck, quietMs = 110L, maxWaitMs = 600L)
-                }
-                val seqExitFilter = session.updateSequence()
-                session.send("\u001B[D")
-                session.waitForScreenSettled(afterSequence = seqExitFilter, quietMs = 160L, maxWaitMs = 900L)
-
-                seqAid = session.updateSequence()
-                session.send("$aid\r")
-                aidScreen = session.waitForScreenSettled(afterSequence = seqAid, quietMs = 180L, maxWaitMs = 1400L)
-            }
-
-            if (aidScreen.contains("找不到這個文章代碼") || aidScreen.contains("未搜尋")) {
-                if (aidScreen.contains("請按任意鍵")) {
-                    session.send(" ")
-                    delay(120)
-                }
-                throw IllegalStateException("看板中找不到此篇文章（可能已被刪除）")
-            }
-        }
-
-        selectTargetAid()
+        selectTargetAid(session, aid)
 
         var sentCount = 0
         for ((idx, segText) in segments.withIndex()) {
@@ -326,7 +325,7 @@ object BbsPushAndReplyService {
                     if (!BbsBoardService.isBoardArticleListFooter(session.snapshotBottomLine())) {
                         session.ensureInBoardArticleList(board)
                     }
-                    selectTargetAid()
+                    selectTargetAid(session, aid)
                 }
 
                 val seqX = session.updateSequence()
